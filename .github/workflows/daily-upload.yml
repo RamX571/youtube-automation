@@ -1,0 +1,123 @@
+name: Daily YouTube Upload
+
+on:
+  schedule:
+    # Runs once every day at 04:30 UTC (10:00 AM IST).
+    # Adjust the cron expression if you prefer a different upload time.
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Video source (auto, drive, local, url)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - drive
+          - local
+          - url
+      video_url:
+        description: "Optional direct http/https video URL (used when source=url)"
+        required: false
+        default: ""
+        type: string
+      title:
+        description: "Optional title override"
+        required: false
+        default: ""
+        type: string
+      privacy_status:
+        description: "Optional privacy override (leave empty to use config/secret)"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - private
+          - unlisted
+          - public
+      dry_run:
+        description: "Dry run (validate without uploading)"
+        required: false
+        default: false
+        type: boolean
+      force:
+        description: "Force upload even if daily limit or hash already exists"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: youtube-daily-upload
+  cancel-in-progress: false
+
+jobs:
+  upload-daily-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout private repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run daily YouTube upload
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
+          GDRIVE_POSTED_FOLDER_ID: ${{ secrets.GDRIVE_POSTED_FOLDER_ID }}
+          YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS }}
+          YT_CATEGORY_ID: ${{ vars.YT_CATEGORY_ID }}
+          DAILY_LIMIT: ${{ vars.DAILY_LIMIT || '1' }}
+          TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Kolkata' }}
+          SOURCE_MODE: ${{ inputs.source || vars.SOURCE_MODE || 'auto' }}
+          INPUT_VIDEO_URL: ${{ inputs.video_url }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_PRIVACY_STATUS: ${{ inputs.privacy_status }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          args=()
+          if [ -n "$INPUT_VIDEO_URL" ]; then
+            args+=(--video-url "$INPUT_VIDEO_URL")
+          fi
+          if [ -n "$INPUT_TITLE" ]; then
+            args+=(--title "$INPUT_TITLE")
+          fi
+          if [ -n "$INPUT_PRIVACY_STATUS" ]; then
+            args+=(--privacy-status "$INPUT_PRIVACY_STATUS")
+          fi
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          if [ "$INPUT_FORCE" = "true" ]; then
+            args+=(--force)
+          fi
+          python -m src.main "${args[@]}"
+
+      - name: Persist upload state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/uploaded.json
+          git add -u queue/pending || true
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update youtube upload state [skip ci]"
+            git push
+          else
+            echo "No state changes to commit."
+          fi

@@ -1,0 +1,39 @@
+# Secrets & credentials (NEVER commit these)
+.env
+.env.*
+!.env.example
+client_secret*.json
+credentials*.json
+token*.json
+*.pem
+*.key
+
+# Temporary video downloads / outputs
+tmp/
+downloads/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4v
+!queue/pending/*.mp4
+!queue/pending/*.mov
+!queue/pending/*.mkv
+!queue/pending/*.webm
+!queue/pending/*.m4v
+!queue/pending/.gitkeep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

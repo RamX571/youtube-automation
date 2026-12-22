@@ -1,0 +1,12 @@
+{
+  "title": "My Daily YouTube Video Title",
+  "description": "Short description about this video.\n\nChapters or links can go here.",
+  "tags": ["hindi", "tutorial", "daily"],
+  "categoryId": "22",
+  "privacyStatus": "public",
+  "publishAt": null,
+  "madeForKids": false,
+  "containsSyntheticMedia": false,
+  "defaultLanguage": "hi",
+  "waitForProcessingForThumbnail": false
+}

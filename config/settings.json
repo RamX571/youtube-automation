@@ -1,0 +1,16 @@
+{
+  "timezone": "Asia/Kolkata",
+  "daily_limit": 1,
+  "max_uploads_per_run": 1,
+  "source_mode": "auto",
+  "default_privacy_status": "private",
+  "default_category_id": "22",
+  "default_language": "hi",
+  "default_made_for_kids": false,
+  "default_contains_synthetic_media": null,
+  "default_tags": [],
+  "description_footer": "",
+  "auto_append_shorts_hashtag": false,
+  "wait_for_processing_seconds": 90,
+  "move_local_posted_files": true
+}
