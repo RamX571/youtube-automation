@@ -182,7 +182,6 @@
       token: localStorage.getItem("yt_hub_gh_token") || "",
       owner: localStorage.getItem("yt_hub_gh_owner") || "RamX571",
       repo: localStorage.getItem("yt_hub_gh_repo") || "youtube-automation",
-      dashRepo: localStorage.getItem("yt_hub_gh_dash_repo") || "youtube-automation-dashboard",
       user: null
     }
   };
@@ -474,31 +473,14 @@
 
   async function syncToPublicDashboardRepo() {
     if (!state.auth.user) {
-      showToast("Sign in with GitHub first to sync public website data.", true);
+      await loadLocalSnapshots();
+      renderAll();
+      showToast("Refreshed local snapshot. Sign in with GitHub for live repo sync.");
       return;
     }
-    const { owner, dashRepo } = state.auth;
-    try {
-      let existingSha = null;
-      try {
-        const file = await ghFetch(`/repos/${owner}/${dashRepo}/contents/data/workspaces.json`);
-        existingSha = file.sha;
-      } catch {}
-      const payload = {
-        message: "chore: sync workspaces snapshot from studio",
-        content: b64EncodeUtf8(JSON.stringify(state.config, null, 2) + "\n"),
-        branch: "main"
-      };
-      if (existingSha) payload.sha = existingSha;
-      await ghFetch(`/repos/${owner}/${dashRepo}/contents/data/workspaces.json`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      showToast(`Synced to public site (${owner}/${dashRepo})!`);
-    } catch (err) {
-      showToast(`Sync failed: ${err.message}`, true);
-    }
+    await loadFromGitHub();
+    renderAll();
+    showToast(`Refreshed live data from ${state.auth.owner}/${state.auth.repo}!`);
   }
 
   async function dispatchWorkflow(inputs) {
@@ -1053,7 +1035,6 @@
     const openAuth = () => {
       $("ghOwnerInput").value = state.auth.owner;
       $("ghRepoInput").value = state.auth.repo;
-      $("ghDashRepoInput").value = state.auth.dashRepo;
       $("ghTokenInput").value = state.auth.token;
       $("authModal").classList.remove("hidden");
     };
@@ -1076,11 +1057,9 @@
     $("saveAuthBtn").addEventListener("click", async () => {
       state.auth.owner = $("ghOwnerInput").value.trim() || "RamX571";
       state.auth.repo = $("ghRepoInput").value.trim() || "youtube-automation";
-      state.auth.dashRepo = $("ghDashRepoInput").value.trim() || "youtube-automation-dashboard";
       state.auth.token = $("ghTokenInput").value.trim();
       localStorage.setItem("yt_hub_gh_owner", state.auth.owner);
       localStorage.setItem("yt_hub_gh_repo", state.auth.repo);
-      localStorage.setItem("yt_hub_gh_dash_repo", state.auth.dashRepo);
       if (state.auth.token) localStorage.setItem("yt_hub_gh_token", state.auth.token);
       $("authModal").classList.add("hidden");
       await loadFromGitHub();

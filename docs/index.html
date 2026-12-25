@@ -243,7 +243,7 @@
             <p class="muted" data-i18n="wsSectionDesc">Create unlimited workspaces, map each YouTube channel &amp; Google Drive account, and switch the active channel with one click.</p>
           </div>
           <div class="row-actions">
-            <button class="btn btn-glass" id="syncMirrorBtn" title="Mirror workspaces.json to public dashboard repo">↻ Sync Public Site</button>
+            <button class="btn btn-glass" id="syncMirrorBtn" title="Refresh live data from RamX571/youtube-automation">↻ Refresh Live Data</button>
             <button class="btn btn-liquid auth-only hidden" id="addWsBtn" data-i18n="addWsBtn">+ Add Workspace / Channel</button>
           </div>
         </div>
@@ -308,8 +308,8 @@
             </div>
 
             <div class="info-callout">
-              <strong data-i18n="quotaTitle">About Public Repo &amp; Unlimited Uploads:</strong>
-              <span data-i18n="quotaBody">This website repo (<code>youtube-automation-dashboard</code>) is <strong>PUBLIC</strong> with unlimited updates &amp; Pages deploys. Artificial app upload caps are removed (<code>daily_limit: 0 = ∞</code>). Note: YouTube's own API enforces a default per-channel bucket (~100 uploads/day via <code>videos.insert</code>).</span>
+              <strong data-i18n="quotaTitle">About Single Repo &amp; Unlimited Uploads:</strong>
+              <span data-i18n="quotaBody">Everything runs from one unified repo (<code>RamX571/youtube-automation</code>). Artificial app upload caps are removed (<code>daily_limit: 0 = ∞</code>). Note: YouTube's own API enforces a default per-channel bucket (~100 uploads/day via <code>videos.insert</code>).</span>
             </div>
           </div>
         </div>
@@ -394,12 +394,8 @@
           <input id="ghOwnerInput" type="text" value="RamX571" />
         </div>
         <div class="form-row">
-          <label for="ghRepoInput">Automation Repository (with secrets)</label>
+          <label for="ghRepoInput">Repository Name (website + secrets + Actions)</label>
           <input id="ghRepoInput" type="text" value="youtube-automation" />
-        </div>
-        <div class="form-row">
-          <label for="ghDashRepoInput">Public Dashboard Repo (optional auto-sync)</label>
-          <input id="ghDashRepoInput" type="text" value="youtube-automation-dashboard" />
         </div>
         <div class="form-row">
           <label for="ghTokenInput">GitHub Personal Access Token</label>
