@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "activeWorkspaceId": "ws-default",
+  "repo": {
+    "owner": "RamX571",
+    "name": "youtube-automation",
+    "branch": "main",
+    "workflowFile": "daily-upload.yml"
+  },
+  "workspaces": [
+    {
+      "id": "ws-default",
+      "name": "Main Hindi Channel",
+      "description": "Primary automated daily YouTube Shorts & video workspace",
+      "status": "needs_secrets",
+      "active": true,
+      "youtube": {
+        "channelName": "Primary Channel (connect OAuth)",
+        "channelHandle": "@yourchannel",
+        "channelId": "",
+        "categoryId": "22",
+        "privacyStatus": "private",
+        "defaultLanguage": "hi",
+        "clientIdSecret": "YT_CLIENT_ID",
+        "clientSecretSecret": "YT_CLIENT_SECRET",
+        "refreshTokenSecret": "YT_REFRESH_TOKEN"
+      },
+      "drive": {
+        "accountEmail": "ramkumar97985416@gmail.com",
+        "pendingFolderId": "",
+        "postedFolderId": "",
+        "pendingFolderSecret": "GDRIVE_FOLDER_ID",
+        "postedFolderSecret": "GDRIVE_POSTED_FOLDER_ID"
+      },
+      "schedule": {
+        "enabled": true,
+        "cron": "30 4 * * *",
+        "humanTime": "Daily 10:00 AM IST",
+        "timezone": "Asia/Kolkata",
+        "dailyLimit": 1,
+        "sourceMode": "drive"
+      },
+      "connectedVia": "GitHub Actions OAuth 2.0",
+      "notes": "Add YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, GDRIVE_FOLDER_ID, and GDRIVE_POSTED_FOLDER_ID in GitHub Actions Secrets."
+    }
+  ]
+}
