@@ -12,7 +12,7 @@
       {
         id: "ws-default",
         name: "Main Hindi Channel",
-        description: "Primary automated daily YouTube Shorts & video workspace",
+        description: "Primary automated YouTube Shorts & video workspace (Unlimited app-level mode)",
         status: "needs_secrets",
         active: true,
         youtube: {
@@ -27,7 +27,7 @@
           refreshTokenSecret: "YT_REFRESH_TOKEN"
         },
         drive: {
-          accountEmail: "ramkumar97985416@gmail.com",
+          accountEmail: "Configure after sign-in",
           pendingFolderId: "",
           postedFolderId: "",
           pendingFolderSecret: "GDRIVE_FOLDER_ID",
@@ -38,7 +38,7 @@
           cron: "30 4 * * *",
           humanTime: "Daily 10:00 AM IST",
           timezone: "Asia/Kolkata",
-          dailyLimit: 1,
+          dailyLimit: 0,
           sourceMode: "drive"
         },
         connectedVia: "GitHub Actions OAuth 2.0"
@@ -73,10 +73,34 @@
   function showToast(msg, isError = false) {
     const el = $("toast");
     el.textContent = msg;
-    el.style.borderColor = isError ? "var(--danger)" : "var(--primary)";
+    el.style.borderColor = isError ? "var(--danger)" : "rgba(99, 102, 241, 0.7)";
     el.classList.remove("hidden");
     clearTimeout(showToast._t);
     showToast._t = setTimeout(() => el.classList.add("hidden"), 4000);
+  }
+
+  function formatLimit(limit) {
+    return Number(limit) === 0 ? "∞ Unlimited" : `${limit}/day`;
+  }
+
+  function attachTiltEffects() {
+    document.querySelectorAll(".tilt-card").forEach((card) => {
+      if (card.dataset.tiltWired) return;
+      card.dataset.tiltWired = "1";
+      card.addEventListener("pointermove", (e) => {
+        const rect = card.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width;
+        const y = (e.clientY - rect.top) / rect.height;
+        const rx = (0.5 - y) * 7;
+        const ry = (x - 0.5) * 7;
+        card.style.setProperty("--mx", `${x * 100}%`);
+        card.style.setProperty("--my", `${y * 100}%`);
+        card.style.transform = `perspective(1000px) rotateX(${rx}deg) rotateY(${ry}deg) translateZ(4px)`;
+      });
+      card.addEventListener("pointerleave", () => {
+        card.style.transform = "perspective(1000px) rotateX(0deg) rotateY(0deg) translateZ(0px)";
+      });
+    });
   }
 
   async function ghFetch(path, options = {}) {
@@ -85,9 +109,7 @@
       Accept: "application/vnd.github+json",
       ...(options.headers || {})
     };
-    if (state.auth.token) {
-      headers.Authorization = `Bearer ${state.auth.token}`;
-    }
+    if (state.auth.token) headers.Authorization = `Bearer ${state.auth.token}`;
     const resp = await fetch(url, { ...options, headers });
     if (!resp.ok) {
       let msg = `GitHub API error (${resp.status})`;
@@ -131,35 +153,26 @@
   async function loadFromGitHub() {
     if (!state.auth.token) return;
     const { owner, repo } = state.auth;
-
     try {
-      const user = await ghFetch("/user");
-      state.auth.user = user;
+      state.auth.user = await ghFetch("/user");
     } catch (err) {
       state.auth.user = null;
       showToast(`Sign-in failed: ${err.message}`, true);
       return;
     }
 
-    // Load workspaces.json from repo contents
     try {
       const file = await ghFetch(`/repos/${owner}/${repo}/contents/config/workspaces.json`);
       state.configSha = file.sha;
       state.config = JSON.parse(b64DecodeUtf8(file.content));
-    } catch (err) {
-      console.warn("Could not load config/workspaces.json:", err.message);
-    }
+    } catch {}
 
-    // Load state/uploaded.json
     try {
       const file = await ghFetch(`/repos/${owner}/${repo}/contents/state/uploaded.json`);
       const data = JSON.parse(b64DecodeUtf8(file.content));
       state.uploads = Array.isArray(data.uploads) ? data.uploads : [];
-    } catch (err) {
-      console.warn("Could not load state/uploaded.json:", err.message);
-    }
+    } catch {}
 
-    // Load secret names only (optional permission)
     try {
       const sec = await ghFetch(`/repos/${owner}/${repo}/actions/secrets`);
       state.secretNames = new Set((sec.secrets || []).map((s) => s.name));
@@ -167,7 +180,6 @@
       state.secretNames = null;
     }
 
-    // Load recent workflow runs
     await refreshWorkflowRuns();
   }
 
@@ -190,14 +202,12 @@
       return false;
     }
     const { owner, repo } = state.auth;
-    const content = b64EncodeUtf8(JSON.stringify(state.config, null, 2) + "\n");
     const payload = {
       message: commitMessage,
-      content,
+      content: b64EncodeUtf8(JSON.stringify(state.config, null, 2) + "\n"),
       branch: state.config.repo?.branch || "main"
     };
     if (state.configSha) payload.sha = state.configSha;
-
     const resp = await ghFetch(`/repos/${owner}/${repo}/contents/config/workspaces.json`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -221,7 +231,7 @@
       return `<span class="badge badge-success">${escapeHtml(status)}</span>`;
     }
     if (status === "needs_secrets" || status === "queued" || status === "in_progress") {
-      return `<span class="badge badge-warning">${escapeHtml(status.replace("_", " "))}</span>`;
+      return `<span class="badge badge-warning">${escapeHtml(String(status).replace("_", " "))}</span>`;
     }
     if (status === "failure") {
       return `<span class="badge badge-danger">${escapeHtml(status)}</span>`;
@@ -229,27 +239,65 @@
     return `<span class="badge">${escapeHtml(status || "paused")}</span>`;
   }
 
+  function switchTab(tab) {
+    const titles = {
+      overview: ["Overview", "Live Liquid Glass dashboard synced directly with your GitHub repo & YouTube channels."],
+      workspaces: ["Workspaces & Channels", "Add unlimited workspaces, bind unique OAuth secret prefixes & switch active channel."],
+      connect: ["Connect YouTube OAuth", "Generate refresh tokens locally for multiple YouTube channels without exposing secrets."],
+      schedule: ["Schedule & Unlimited", "View scheduled GitHub Actions jobs and unlimited upload policy (0 = no app cap)."],
+      runs: ["GitHub Actions", "Monitor runs and trigger upload workflows directly from this website."],
+      history: ["Upload History", "All completed YouTube uploads recorded in state/uploaded.json."]
+    };
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
+    if (titles[tab]) {
+      $("pageTitle").textContent = titles[tab][0];
+      $("pageSubtitle").textContent = titles[tab][1];
+    }
+    $("sidebar").classList.remove("open");
+  }
+
+  function renderOAuthHelper() {
+    const raw = ($("helperChannelLabel").value || "CH2").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "");
+    const prefix = raw === "DEFAULT" || !raw ? "" : `${raw}_`;
+    const mode = $("helperDriveMode").value || "rw";
+    const cmd = `python3 scripts/get_refresh_token.py --client-secrets ~/.config/youtube-automation/client_secret.json --drive ${mode}`;
+    $("oauthCmdPreview").textContent = cmd;
+    $("helperOpenSecretsBtn").href = `https://github.com/${state.auth.owner}/${state.auth.repo}/settings/secrets/actions`;
+
+    const names = [
+      `${prefix}YT_CLIENT_ID`,
+      `${prefix}YT_CLIENT_SECRET`,
+      `${prefix}YT_REFRESH_TOKEN`,
+      `${prefix}GDRIVE_FOLDER_ID`,
+      `${prefix}GDRIVE_POSTED_FOLDER_ID`
+    ];
+    $("helperSecretNames").innerHTML = names
+      .map((n) => `<div class="secret-pill"><span>${escapeHtml(n)}</span><span class="badge badge-info">GitHub Secret</span></div>`)
+      .join("");
+  }
+
   function renderAuthUI() {
     const signedIn = Boolean(state.auth.user);
-    $("repoChip").textContent = `${state.auth.owner}/${state.auth.repo}`;
-    $("openSecretsLink").href = `https://github.com/${state.auth.owner}/${state.auth.repo}/settings/secrets/actions`;
-    $("openActionsLink").href = `https://github.com/${state.auth.owner}/${state.auth.repo}/actions`;
+    const slug = `${state.auth.owner}/${state.auth.repo}`;
+    $("repoChip").textContent = slug;
+    $("heroRepoCode").textContent = slug;
+    $("openSecretsLink").href = `https://github.com/${slug}/settings/secrets/actions`;
+    $("openActionsLink").href = `https://github.com/${slug}/actions`;
 
-    document.querySelectorAll(".auth-only").forEach((el) => {
-      el.classList.toggle("hidden", !signedIn);
-    });
+    document.querySelectorAll(".auth-only").forEach((el) => el.classList.toggle("hidden", !signedIn));
     $("viewerBanner").classList.toggle("hidden", signedIn);
 
     if (signedIn) {
       $("authDot").className = "indicator online";
       $("authLabel").textContent = `@${state.auth.user.login}`;
-      $("authHint").textContent = "Signed in. Changes commit to config/workspaces.json on GitHub.";
+      $("authHint").textContent = "Signed in. Changes commit directly to config/workspaces.json.";
       $("authBtn").textContent = "Sign Out";
-      $("authBtn").className = "btn btn-secondary btn-full";
+      $("authBtn").className = "btn btn-glass btn-full";
     } else {
       $("authDot").className = "indicator offline";
       $("authLabel").textContent = "Read-Only Mode";
-      $("authHint").textContent = "Sign in with GitHub PAT to add workspaces, switch channels & run workflows.";
+      $("authHint").textContent = "Sign in with GitHub PAT to switch channels, add workspaces & trigger Actions.";
       $("authBtn").textContent = "Sign In with GitHub";
       $("authBtn").className = "btn btn-primary btn-full";
     }
@@ -260,14 +308,13 @@
     $("kpiActiveWs").textContent = active ? active.name : "None";
     $("kpiActiveChannel").textContent = active ? `${active.youtube?.channelName || "—"} (${active.youtube?.privacyStatus || "private"})` : "—";
     $("kpiTotalWs").textContent = String(state.config.workspaces.length);
-    $("kpiTotalAccounts").textContent = `${state.config.workspaces.length} channel/Drive mapping(s)`;
-    $("kpiSchedule").textContent = active?.schedule?.humanTime || "Not set";
-    $("kpiDailyCap").textContent = active ? `Limit: ${active.schedule?.dailyLimit || 1}/day · ${active.schedule?.sourceMode || "drive"}` : "—";
+    $("kpiTotalAccounts").textContent = `${state.config.workspaces.length} channel / Drive mapping(s)`;
+    const lim = active?.schedule?.dailyLimit ?? 0;
+    $("kpiSchedule").textContent = formatLimit(lim);
+    $("kpiDailyCap").textContent = lim === 0 ? "No app-level daily cap · YouTube quota only" : `${active?.schedule?.humanTime || ""}`;
     $("kpiUploads").textContent = String(state.uploads.length);
     if (state.runs.length) {
-      const latest = state.runs[0];
-      const st = latest.conclusion || latest.status || "unknown";
-      $("kpiLastRun").textContent = `Last run: ${st}`;
+      $("kpiLastRun").textContent = `Last run: ${state.runs[0].conclusion || state.runs[0].status}`;
     } else {
       $("kpiLastRun").textContent = state.auth.user ? "No runs yet" : "Sign in to view live runs";
     }
@@ -300,9 +347,9 @@
         <div class="sub">Source: ${escapeHtml(active.schedule?.sourceMode || "drive")}</div>
       </div>
       <div class="mapping-box">
-        <div class="label">Privacy &amp; Safety Cap</div>
+        <div class="label">Privacy &amp; Limit</div>
         <div class="value">${escapeHtml(active.youtube?.privacyStatus || "private")}</div>
-        <div class="sub">Daily limit: ${escapeHtml(active.schedule?.dailyLimit || 1)} video/day</div>
+        <div class="sub">${escapeHtml(formatLimit(active.schedule?.dailyLimit ?? 0))}</div>
       </div>
       <div class="mapping-box">
         <div class="label">Cron Schedule</div>
@@ -337,7 +384,7 @@
       .map((w) => {
         const isActive = w.id === state.config.activeWorkspaceId;
         return `
-          <div class="ws-card ${isActive ? "is-active" : ""}">
+          <div class="ws-card glass-panel tilt-card ${isActive ? "is-active" : ""}">
             <div class="ws-card-head">
               <div>
                 <div class="ws-title">${escapeHtml(w.name)}</div>
@@ -351,15 +398,16 @@
             <div class="ws-kv">
               <span>YouTube</span><span>${escapeHtml(w.youtube?.channelName)} (${escapeHtml(w.youtube?.channelHandle || "-")})</span>
               <span>Privacy</span><span>${escapeHtml(w.youtube?.privacyStatus || "private")}</span>
+              <span>Limit</span><span>${escapeHtml(formatLimit(w.schedule?.dailyLimit ?? 0))}</span>
               <span>Drive</span><span>${escapeHtml(w.drive?.accountEmail || "-")}</span>
               <span>Schedule</span><span>${escapeHtml(w.schedule?.humanTime || "-")} (<code>${escapeHtml(w.schedule?.cron || "")}</code>)</span>
-              <span>Secret Keys</span><span><code>${escapeHtml(w.youtube?.clientIdSecret)}</code>, <code>${escapeHtml(w.drive?.pendingFolderSecret)}</code></span>
+              <span>Secret Keys</span><span><code>${escapeHtml(w.youtube?.clientIdSecret)}</code></span>
             </div>
             ${
               signedIn
                 ? `<div class="ws-actions">
                     ${isActive ? "" : `<button class="btn btn-sm btn-primary" data-set-active="${escapeHtml(w.id)}">Set Active</button>`}
-                    <button class="btn btn-sm btn-secondary" data-edit-ws="${escapeHtml(w.id)}">Edit</button>
+                    <button class="btn btn-sm btn-glass" data-edit-ws="${escapeHtml(w.id)}">Edit</button>
                     ${state.config.workspaces.length > 1 ? `<button class="btn btn-sm btn-danger" data-delete-ws="${escapeHtml(w.id)}">Delete</button>` : ""}
                   </div>`
                 : ""
@@ -390,7 +438,7 @@
         <td><code>${escapeHtml(w.schedule?.sourceMode || "drive")}</code></td>
         <td>${escapeHtml(w.schedule?.humanTime)}<br /><code class="muted">${escapeHtml(w.schedule?.cron)}</code></td>
         <td>${escapeHtml(w.youtube?.privacyStatus || "private")}</td>
-        <td>${escapeHtml(w.schedule?.dailyLimit || 1)}/day</td>
+        <td>${escapeHtml(formatLimit(w.schedule?.dailyLimit ?? 0))}</td>
         <td>${statusBadge(w.status)}</td>
       </tr>`
       )
@@ -399,7 +447,7 @@
 
   function renderRuns() {
     if (!state.auth.user) {
-      $("runsContainer").innerHTML = `<p class="muted pad">Sign in with GitHub PAT to inspect live workflow runs and trigger uploads directly from this page.</p>`;
+      $("runsContainer").innerHTML = `<p class="muted pad">Sign in with GitHub PAT to inspect live workflow runs and trigger unlimited uploads directly from this dashboard.</p>`;
       return;
     }
     if (!state.runs.length) {
@@ -420,7 +468,7 @@
               <td><code>${escapeHtml(r.event)}</code></td>
               <td>${statusBadge(r.conclusion || r.status)}</td>
               <td>${escapeHtml(new Date(r.created_at).toLocaleString())}</td>
-              <td><a class="btn btn-sm btn-secondary" href="${escapeHtml(r.html_url)}" target="_blank" rel="noopener noreferrer">View ↗</a></td>
+              <td><a class="btn btn-sm btn-glass" href="${escapeHtml(r.html_url)}" target="_blank" rel="noopener noreferrer">View ↗</a></td>
             </tr>`
             )
             .join("")}
@@ -451,7 +499,7 @@
               <td>${escapeHtml(u.privacy_status || "-")}</td>
               <td><code>${escapeHtml(u.source || "-")}</code></td>
               <td>${escapeHtml(u.uploaded_at || "-")}</td>
-              <td>${u.youtube_video_id ? `<a class="btn btn-sm btn-secondary" href="https://www.youtube.com/watch?v=${escapeHtml(u.youtube_video_id)}" target="_blank" rel="noopener noreferrer">Watch ↗</a>` : "-"}</td>
+              <td>${u.youtube_video_id ? `<a class="btn btn-sm btn-glass" href="https://www.youtube.com/watch?v=${escapeHtml(u.youtube_video_id)}" target="_blank" rel="noopener noreferrer">Watch ↗</a>` : "-"}</td>
             </tr>`
             )
             .join("")}
@@ -469,6 +517,8 @@
     renderScheduleTable();
     renderRuns();
     renderHistory();
+    renderOAuthHelper();
+    attachTiltEffects();
   }
 
   async function switchActiveWorkspace(id) {
@@ -498,9 +548,10 @@
     }
   }
 
-  function openWorkspaceModal(editId = null) {
+  function openWorkspaceModal(editId = null, prefillPrefix = null) {
     const ws = editId ? state.config.workspaces.find((w) => w.id === editId) : null;
-    $("wsModalTitle").textContent = ws ? "Edit Workspace / Account" : "Add Workspace / Account";
+    const pfx = prefillPrefix ? `${prefillPrefix.toUpperCase()}_` : "";
+    $("wsModalTitle").textContent = ws ? "Edit Workspace / Channel" : "Add Workspace / YouTube Channel";
     $("wsIdInput").value = ws ? ws.id : "";
     $("wsNameInput").value = ws ? ws.name : "";
     $("wsStatusInput").value = ws ? ws.status : "needs_secrets";
@@ -509,40 +560,36 @@
     $("ytHandleInput").value = ws ? ws.youtube?.channelHandle || "" : "";
     $("ytPrivacyInput").value = ws ? ws.youtube?.privacyStatus || "private" : "private";
     $("ytCategoryInput").value = ws ? ws.youtube?.categoryId || "22" : "22";
-    $("ytClientIdSecretInput").value = ws ? ws.youtube?.clientIdSecret || "YT_CLIENT_ID" : "YT_CLIENT_ID";
-    $("ytClientSecretNameInput").value = ws ? ws.youtube?.clientSecretSecret || "YT_CLIENT_SECRET" : "YT_CLIENT_SECRET";
-    $("ytRefreshSecretInput").value = ws ? ws.youtube?.refreshTokenSecret || "YT_REFRESH_TOKEN" : "YT_REFRESH_TOKEN";
+    $("ytClientIdSecretInput").value = ws ? ws.youtube?.clientIdSecret || "YT_CLIENT_ID" : `${pfx}YT_CLIENT_ID`;
+    $("ytClientSecretNameInput").value = ws ? ws.youtube?.clientSecretSecret || "YT_CLIENT_SECRET" : `${pfx}YT_CLIENT_SECRET`;
+    $("ytRefreshSecretInput").value = ws ? ws.youtube?.refreshTokenSecret || "YT_REFRESH_TOKEN" : `${pfx}YT_REFRESH_TOKEN`;
     $("driveEmailInput").value = ws ? ws.drive?.accountEmail || "" : "";
     $("drivePendingIdInput").value = ws ? ws.drive?.pendingFolderId || "" : "";
     $("drivePostedIdInput").value = ws ? ws.drive?.postedFolderId || "" : "";
-    $("drivePendingSecretInput").value = ws ? ws.drive?.pendingFolderSecret || "GDRIVE_FOLDER_ID" : "GDRIVE_FOLDER_ID";
-    $("drivePostedSecretInput").value = ws ? ws.drive?.postedFolderSecret || "GDRIVE_POSTED_FOLDER_ID" : "GDRIVE_POSTED_FOLDER_ID";
+    $("drivePendingSecretInput").value = ws ? ws.drive?.pendingFolderSecret || "GDRIVE_FOLDER_ID" : `${pfx}GDRIVE_FOLDER_ID`;
+    $("drivePostedSecretInput").value = ws ? ws.drive?.postedFolderSecret || "GDRIVE_POSTED_FOLDER_ID" : `${pfx}GDRIVE_POSTED_FOLDER_ID`;
     $("schedHumanInput").value = ws ? ws.schedule?.humanTime || "Daily 10:00 AM IST" : "Daily 10:00 AM IST";
     $("schedCronInput").value = ws ? ws.schedule?.cron || "30 4 * * *" : "30 4 * * *";
     $("schedSourceInput").value = ws ? ws.schedule?.sourceMode || "drive" : "drive";
-    $("schedLimitInput").value = ws ? ws.schedule?.dailyLimit || 1 : 1;
+    $("schedLimitInput").value = ws ? String(ws.schedule?.dailyLimit ?? 0) : "0";
     $("wsModal").classList.remove("hidden");
   }
 
   async function dispatchWorkflow(dryRunOverride = null) {
-    if (!state.auth.user) {
-      showToast("Please sign in first.", true);
-      return;
-    }
+    if (!state.auth.user) return showToast("Please sign in first.", true);
     const { owner, repo } = state.auth;
     const wf = state.config.repo?.workflowFile || "daily-upload.yml";
-    const inputs = {
-      source: $("runSourceSelect").value || "drive",
-      privacy_status: $("runPrivacySelect").value || "",
-      dry_run: String(dryRunOverride !== null ? dryRunOverride : $("runDryRunCheck").checked)
-    };
     try {
       await ghFetch(`/repos/${owner}/${repo}/actions/workflows/${wf}/dispatches`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ref: state.config.repo?.branch || "main",
-          inputs
+          inputs: {
+            source: $("runSourceSelect").value || "drive",
+            privacy_status: $("runPrivacySelect").value || "",
+            dry_run: String(dryRunOverride !== null ? dryRunOverride : $("runDryRunCheck").checked)
+          }
         })
       });
       $("runModal").classList.add("hidden");
@@ -554,34 +601,11 @@
   }
 
   function wireEvents() {
-    // Tabs
-    const titles = {
-      overview: ["Overview", "Track which YouTube channel, Google Drive account, and schedule is active."],
-      workspaces: ["Workspaces & Accounts", "Add new accounts, channels, and switch active workspace anytime."],
-      schedule: ["Schedule & Queue", "View scheduled GitHub Actions jobs across all workspaces."],
-      runs: ["GitHub Actions", "Monitor runs and trigger daily upload workflows directly."],
-      history: ["Upload History", "All completed YouTube uploads recorded in state/uploaded.json."]
-    };
-    document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        const tab = btn.dataset.tab;
-        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
-        $("pageTitle").textContent = titles[tab][0];
-        $("pageSubtitle").textContent = titles[tab][1];
-        $("sidebar").classList.remove("open");
-      });
-    });
-
+    document.querySelectorAll(".nav-item").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+    document.querySelectorAll("[data-jump]").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.jump)));
     $("mobileMenuBtn").addEventListener("click", () => $("sidebar").classList.toggle("open"));
+    document.querySelectorAll("[data-close]").forEach((btn) => btn.addEventListener("click", () => $(btn.dataset.close).classList.add("hidden")));
 
-    // Close modals
-    document.querySelectorAll("[data-close]").forEach((btn) => {
-      btn.addEventListener("click", () => $(btn.dataset.close).classList.add("hidden"));
-    });
-
-    // Auth buttons
     $("authBtn").addEventListener("click", () => {
       if (state.auth.user) {
         localStorage.removeItem("yt_hub_gh_token");
@@ -619,13 +643,27 @@
       renderAll();
     });
 
-    // Workspace controls
     $("activeWsSelect").addEventListener("change", (e) => switchActiveWorkspace(e.target.value));
     $("addWsTopBtn").addEventListener("click", () => openWorkspaceModal());
     $("addWsBtn").addEventListener("click", () => openWorkspaceModal());
     $("editActiveWsBtn").addEventListener("click", () => {
       const active = getActiveWorkspace();
       if (active) openWorkspaceModal(active.id);
+    });
+
+    $("helperChannelLabel").addEventListener("input", renderOAuthHelper);
+    $("helperDriveMode").addEventListener("change", renderOAuthHelper);
+    $("copyOAuthCmdBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText($("oauthCmdPreview").textContent);
+        showToast("OAuth command copied!");
+      } catch {
+        showToast("Copy failed — select manually.", true);
+      }
+    });
+    $("helperCreateWsBtn").addEventListener("click", () => {
+      const pfx = ($("helperChannelLabel").value || "CH2").trim().toUpperCase().replace(/[^A-Z0-9_]/g, "");
+      openWorkspaceModal(null, pfx === "DEFAULT" ? "" : pfx);
     });
 
     $("wsForm").addEventListener("submit", async (e) => {
@@ -661,18 +699,15 @@
           cron: $("schedCronInput").value.trim() || "30 4 * * *",
           humanTime: $("schedHumanInput").value.trim() || "Daily 10:00 AM IST",
           timezone: "Asia/Kolkata",
-          dailyLimit: Number($("schedLimitInput").value) || 1,
+          dailyLimit: Math.max(0, Number($("schedLimitInput").value) || 0),
           sourceMode: $("schedSourceInput").value || "drive"
         },
         connectedVia: "GitHub Actions OAuth 2.0"
       };
 
       const idx = state.config.workspaces.findIndex((w) => w.id === id);
-      if (idx >= 0) {
-        state.config.workspaces[idx] = entry;
-      } else {
-        state.config.workspaces.push(entry);
-      }
+      if (idx >= 0) state.config.workspaces[idx] = entry;
+      else state.config.workspaces.push(entry);
       if (!state.config.activeWorkspaceId) state.config.activeWorkspaceId = id;
 
       $("wsModal").classList.add("hidden");
@@ -684,7 +719,6 @@
       }
     });
 
-    // Workflow actions
     $("runWorkflowTopBtn").addEventListener("click", () => $("runModal").classList.remove("hidden"));
     $("confirmRunBtn").addEventListener("click", () => dispatchWorkflow());
     $("triggerDryRunBtn").addEventListener("click", () => dispatchWorkflow(true));
@@ -694,9 +728,7 @@
   async function init() {
     wireEvents();
     await loadLocalSnapshots();
-    if (state.auth.token) {
-      await loadFromGitHub();
-    }
+    if (state.auth.token) await loadFromGitHub();
     renderAll();
   }
 

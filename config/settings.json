@@ -1,7 +1,7 @@
 {
   "timezone": "Asia/Kolkata",
-  "daily_limit": 1,
-  "max_uploads_per_run": 1,
+  "daily_limit": 0,
+  "max_uploads_per_run": 0,
   "source_mode": "auto",
   "default_privacy_status": "private",
   "default_category_id": "22",

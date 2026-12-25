@@ -3,47 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>YouTube Automation Hub — Workspaces & Schedule</title>
+  <title>YT AutoHub — Liquid Glass 3D Control Center</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Animated Liquid Glass Aurora Background -->
+  <div class="aurora-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+    <div class="orb orb-4"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
   <div class="app-shell">
-    <!-- Sidebar -->
-    <aside class="sidebar" id="sidebar">
+    <!-- Liquid Glass Sidebar -->
+    <aside class="sidebar glass-panel" id="sidebar">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">▶</div>
+        <div class="brand-cube-mini" aria-hidden="true">▶</div>
         <div>
           <div class="brand-title">YT AutoHub</div>
-          <div class="brand-sub">GitHub Actions Control</div>
+          <div class="brand-sub">Liquid Glass · 3D Cloud</div>
         </div>
       </div>
 
       <nav class="nav" aria-label="Main navigation">
         <button class="nav-item active" data-tab="overview">
-          <span class="nav-dot"></span> Overview
+          <span class="nav-icon">◈</span> Overview
         </button>
         <button class="nav-item" data-tab="workspaces">
-          <span class="nav-dot"></span> Workspaces &amp; Accounts
+          <span class="nav-icon">❖</span> Workspaces &amp; Channels
+        </button>
+        <button class="nav-item" data-tab="connect">
+          <span class="nav-icon">⊕</span> Connect YouTube OAuth
         </button>
         <button class="nav-item" data-tab="schedule">
-          <span class="nav-dot"></span> Schedule &amp; Queue
+          <span class="nav-icon">◷</span> Schedule &amp; Unlimited
         </button>
         <button class="nav-item" data-tab="runs">
-          <span class="nav-dot"></span> GitHub Actions
+          <span class="nav-icon">▶</span> GitHub Actions
         </button>
         <button class="nav-item" data-tab="history">
-          <span class="nav-dot"></span> Upload History
+          <span class="nav-icon">☰</span> Upload History
         </button>
       </nav>
 
       <div class="sidebar-footer">
-        <div class="repo-chip" id="repoChip">RamX571/youtube-automation</div>
-        <div class="auth-status-card" id="authStatusCard">
+        <div class="repo-chip glass-inset" id="repoChip">RamX571/youtube-automation</div>
+        <div class="auth-status-card glass-inset" id="authStatusCard">
           <div class="status-line">
             <span class="indicator offline" id="authDot"></span>
             <span id="authLabel">Read-Only Mode</span>
           </div>
-          <p class="auth-hint" id="authHint">Sign in with GitHub PAT to add workspaces, switch channels &amp; run workflows.</p>
+          <p class="auth-hint" id="authHint">Sign in with GitHub PAT to switch channels, add workspaces &amp; trigger Actions.</p>
           <button class="btn btn-primary btn-full" id="authBtn">Sign In with GitHub</button>
         </div>
       </div>
@@ -52,17 +64,19 @@
     <!-- Main Content -->
     <main class="main">
       <header class="topbar">
-        <div>
-          <button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle menu">☰</button>
-          <h1 id="pageTitle">Overview</h1>
-          <p class="subtitle" id="pageSubtitle">Track which YouTube channel, Google Drive account, and schedule is active.</p>
+        <div class="topbar-left">
+          <button class="mobile-menu-btn glass-btn" id="mobileMenuBtn" aria-label="Toggle menu">☰</button>
+          <div>
+            <h1 id="pageTitle">Overview</h1>
+            <p class="subtitle" id="pageSubtitle">Live Liquid Glass dashboard synced directly with your GitHub repo &amp; YouTube channels.</p>
+          </div>
         </div>
         <div class="topbar-actions">
-          <div class="workspace-switcher">
+          <div class="workspace-switcher glass-inset">
             <label for="activeWsSelect">Active Workspace</label>
             <select id="activeWsSelect"></select>
           </div>
-          <button class="btn btn-secondary auth-only hidden" id="addWsTopBtn">+ New Workspace</button>
+          <button class="btn btn-glass auth-only hidden" id="addWsTopBtn">+ New Workspace</button>
           <button class="btn btn-primary auth-only hidden" id="runWorkflowTopBtn">▶ Run Action</button>
         </div>
       </header>
@@ -70,50 +84,76 @@
       <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
       <!-- Read-only Banner -->
-      <div class="banner" id="viewerBanner">
-        <span><strong>Viewer Mode:</strong> You can view all schedules, workspace mappings, and upload history. Sign in with GitHub to switch YouTube channels, add accounts/workspaces, or trigger GitHub Actions.</span>
+      <div class="banner glass-panel" id="viewerBanner">
+        <span><strong>Viewer Mode (Read-Only):</strong> Everyone can inspect schedules, workspaces, connected channels &amp; upload history. Sign in with GitHub to switch YouTube channels, add unlimited workspaces, or trigger workflows.</span>
         <button class="btn btn-sm btn-primary" id="bannerSignInBtn">Sign In</button>
       </div>
 
       <!-- OVERVIEW TAB -->
       <section class="tab-panel active" id="tab-overview">
+        <!-- 3D Liquid Glass Hero -->
+        <div class="hero-card glass-panel tilt-card">
+          <div class="hero-copy">
+            <span class="pill-glow">∞ Unlimited Upload Mode Ready</span>
+            <h2>Control every YouTube channel from one Liquid Glass Hub</h2>
+            <p>Connected directly to <code id="heroRepoCode">RamX571/youtube-automation</code>. Switch active workspaces, link multiple YouTube channels &amp; Google Drive folders, and trigger GitHub Actions securely without exposing a single secret.</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary" data-jump="workspaces">Manage Workspaces</button>
+              <button class="btn btn-glass" data-jump="connect">Connect New YouTube Channel</button>
+            </div>
+          </div>
+          <div class="hero-3d" aria-hidden="true">
+            <div class="cube-stage">
+              <div class="glass-cube">
+                <div class="face front">YT</div>
+                <div class="face back">∞</div>
+                <div class="face right">3D</div>
+                <div class="face left">API</div>
+                <div class="face top">GH</div>
+                <div class="face bottom">OS</div>
+              </div>
+              <div class="cube-ring"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="kpi-grid">
-          <div class="kpi-card">
+          <div class="kpi-card glass-panel tilt-card">
             <div class="kpi-label">Active Workspace</div>
             <div class="kpi-value" id="kpiActiveWs">—</div>
             <div class="kpi-meta" id="kpiActiveChannel">—</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Total Workspaces</div>
+          <div class="kpi-card glass-panel tilt-card">
+            <div class="kpi-label">Workspaces &amp; Channels</div>
             <div class="kpi-value" id="kpiTotalWs">0</div>
-            <div class="kpi-meta" id="kpiTotalAccounts">0 connected account mappings</div>
+            <div class="kpi-meta" id="kpiTotalAccounts">0 connected mappings</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Daily Schedule</div>
-            <div class="kpi-value" id="kpiSchedule">—</div>
-            <div class="kpi-meta" id="kpiDailyCap">—</div>
+          <div class="kpi-card glass-panel tilt-card">
+            <div class="kpi-label">Upload Limit Policy</div>
+            <div class="kpi-value" id="kpiSchedule">∞ Unlimited</div>
+            <div class="kpi-meta" id="kpiDailyCap">No app-level daily cap</div>
           </div>
-          <div class="kpi-card">
-            <div class="kpi-label">Total Uploads</div>
+          <div class="kpi-card glass-panel tilt-card">
+            <div class="kpi-label">Total Uploaded</div>
             <div class="kpi-value" id="kpiUploads">0</div>
             <div class="kpi-meta" id="kpiLastRun">Last run: checking…</div>
           </div>
         </div>
 
-        <div class="card">
+        <div class="card glass-panel">
           <div class="card-header">
             <h2>Active Account &amp; Channel Mapping</h2>
-            <button class="btn btn-sm btn-secondary auth-only hidden" id="editActiveWsBtn">Edit Mapping</button>
+            <button class="btn btn-sm btn-glass auth-only hidden" id="editActiveWsBtn">Edit Mapping</button>
           </div>
           <div class="mapping-grid" id="activeMappingGrid"></div>
         </div>
 
-        <div class="card">
+        <div class="card glass-panel">
           <div class="card-header">
-            <h2>Required GitHub Actions Secrets Checklist</h2>
-            <a class="btn btn-sm btn-secondary" id="openSecretsLink" href="https://github.com/RamX571/youtube-automation/settings/secrets/actions" target="_blank" rel="noopener noreferrer">Open GitHub Secrets ↗</a>
+            <h2>GitHub Actions Secrets Checklist</h2>
+            <a class="btn btn-sm btn-glass" id="openSecretsLink" href="https://github.com/RamX571/youtube-automation/settings/secrets/actions" target="_blank" rel="noopener noreferrer">Open GitHub Secrets ↗</a>
           </div>
-          <p class="muted">Secrets stay safely inside GitHub Actions. This dashboard never stores secret values — only secret key names.</p>
+          <p class="muted">Secrets stay safely inside GitHub Actions. This website displays only secret key names (<code>Set</code> / <code>Missing</code>) — never raw token values.</p>
           <div class="secrets-grid" id="secretsGrid"></div>
         </div>
       </section>
@@ -122,20 +162,60 @@
       <section class="tab-panel" id="tab-workspaces">
         <div class="section-toolbar">
           <div>
-            <h2>Workspaces &amp; Connected Accounts</h2>
-            <p class="muted">Add a new YouTube channel, link a Google Drive account, and switch the active workspace anytime after signing in.</p>
+            <h2>Workspaces &amp; Multiple YouTube Channels</h2>
+            <p class="muted">Create Apple-style workspaces, bind unique OAuth secret prefixes per channel, and switch active accounts in one click.</p>
           </div>
-          <button class="btn btn-primary auth-only hidden" id="addWsBtn">+ Add Workspace / Account</button>
+          <button class="btn btn-primary auth-only hidden" id="addWsBtn">+ Add Workspace / Channel</button>
         </div>
         <div class="ws-grid" id="workspacesGrid"></div>
       </section>
 
+      <!-- CONNECT YOUTUBE OAUTH TAB -->
+      <section class="tab-panel" id="tab-connect">
+        <div class="card glass-panel">
+          <div class="card-header">
+            <h2>Multi-YouTube Channel OAuth Sign-In Helper</h2>
+            <span class="badge badge-info">Zero Secret Exposure</span>
+          </div>
+          <p class="muted" style="margin-bottom:14px;">Connect unlimited YouTube channels safely using your own Google Cloud OAuth Desktop App credentials. Each channel gets its own secret key prefix inside GitHub Actions.</p>
+
+          <div class="form-grid" style="margin-bottom:14px;">
+            <div class="form-row">
+              <label for="helperChannelLabel">Channel Prefix (e.g. default, CH2, TECH)</label>
+              <input id="helperChannelLabel" type="text" value="CH2" placeholder="CH2" />
+            </div>
+            <div class="form-row">
+              <label for="helperDriveMode">Google Drive Access Mode</label>
+              <select id="helperDriveMode">
+                <option value="rw">Read + Write (recommended: auto-move to Posted)</option>
+                <option value="ro">Read-only (never move Drive files)</option>
+                <option value="none">YouTube only (no Drive)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="code-box glass-inset">
+            <div class="code-box-head">
+              <span>Run locally once per YouTube channel</span>
+              <button class="btn btn-sm btn-glass" id="copyOAuthCmdBtn">Copy Command</button>
+            </div>
+            <pre id="oauthCmdPreview">python3 scripts/get_refresh_token.py --client-secrets ~/.config/youtube-automation/client_secret.json --drive rw</pre>
+          </div>
+
+          <div class="secrets-grid" id="helperSecretNames" style="margin-top:14px;"></div>
+          <div class="hero-actions" style="margin-top:16px;">
+            <a class="btn btn-primary" id="helperOpenSecretsBtn" href="https://github.com/RamX571/youtube-automation/settings/secrets/actions" target="_blank" rel="noopener noreferrer">Add Secrets in GitHub ↗</a>
+            <button class="btn btn-glass auth-only hidden" id="helperCreateWsBtn">+ Create Workspace for This Prefix</button>
+          </div>
+        </div>
+      </section>
+
       <!-- SCHEDULE TAB -->
       <section class="tab-panel" id="tab-schedule">
-        <div class="card">
+        <div class="card glass-panel">
           <div class="card-header">
-            <h2>Scheduled Automation Jobs</h2>
-            <span class="badge badge-info">Runs on GitHub Actions</span>
+            <h2>Scheduled Jobs &amp; Unlimited Policy</h2>
+            <span class="badge badge-success">0 = Unlimited (No App Cap)</span>
           </div>
           <div class="table-wrap">
             <table>
@@ -158,24 +238,24 @@
 
       <!-- GITHUB ACTIONS TAB -->
       <section class="tab-panel" id="tab-runs">
-        <div class="card">
+        <div class="card glass-panel">
           <div class="card-header">
             <h2>GitHub Actions Runs</h2>
             <div class="row-actions">
-              <button class="btn btn-sm btn-secondary" id="refreshRunsBtn">↻ Refresh</button>
+              <button class="btn btn-sm btn-glass" id="refreshRunsBtn">↻ Refresh</button>
               <button class="btn btn-sm btn-primary auth-only hidden" id="triggerDryRunBtn">Run Dry-Run</button>
-              <a class="btn btn-sm btn-secondary" id="openActionsLink" href="https://github.com/RamX571/youtube-automation/actions" target="_blank" rel="noopener noreferrer">Open Actions ↗</a>
+              <a class="btn btn-sm btn-glass" id="openActionsLink" href="https://github.com/RamX571/youtube-automation/actions" target="_blank" rel="noopener noreferrer">Open Actions ↗</a>
             </div>
           </div>
           <div id="runsContainer" class="table-wrap">
-            <p class="muted pad">Sign in with GitHub PAT to inspect live workflow runs and trigger uploads directly from this page.</p>
+            <p class="muted pad">Sign in with GitHub PAT to inspect live workflow runs and trigger unlimited uploads directly from this dashboard.</p>
           </div>
         </div>
       </section>
 
       <!-- HISTORY TAB -->
       <section class="tab-panel" id="tab-history">
-        <div class="card">
+        <div class="card glass-panel">
           <div class="card-header">
             <h2>Uploaded Video History</h2>
             <span class="badge" id="historyCountBadge">0 videos</span>
@@ -188,7 +268,7 @@
 
   <!-- Sign-In Modal -->
   <div class="modal-backdrop hidden" id="authModal">
-    <div class="modal">
+    <div class="modal glass-panel">
       <div class="modal-header">
         <h3>Sign In with GitHub</h3>
         <button class="icon-btn" data-close="authModal">✕</button>
@@ -196,9 +276,9 @@
       <div class="modal-body">
         <p class="muted">Enter a GitHub Fine-grained Personal Access Token (stored <strong>only in your browser</strong>) with:</p>
         <ul class="perm-list">
-          <li><code>Contents</code>: Read &amp; write (to save workspaces &amp; switch active channel)</li>
-          <li><code>Actions</code>: Read &amp; write (to view runs &amp; trigger workflows)</li>
-          <li><code>Secrets</code>: Read-only (optional — shows which secret names are set)</li>
+          <li><code>Contents</code>: Read &amp; write (save workspaces &amp; switch active YouTube channel)</li>
+          <li><code>Actions</code>: Read &amp; write (view runs &amp; dispatch workflows)</li>
+          <li><code>Secrets</code>: Read-only (optional — shows Set / Missing status)</li>
         </ul>
         <div class="form-row">
           <label for="ghOwnerInput">GitHub Owner</label>
@@ -214,17 +294,17 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" data-close="authModal">Cancel</button>
+        <button class="btn btn-glass" data-close="authModal">Cancel</button>
         <button class="btn btn-primary" id="saveAuthBtn">Verify &amp; Sign In</button>
       </div>
     </div>
   </div>
 
-  <!-- Workspace / Account Modal -->
+  <!-- Workspace / Channel Modal -->
   <div class="modal-backdrop hidden" id="wsModal">
-    <div class="modal modal-lg">
+    <div class="modal modal-lg glass-panel">
       <div class="modal-header">
-        <h3 id="wsModalTitle">Add Workspace / Account</h3>
+        <h3 id="wsModalTitle">Add Workspace / YouTube Channel</h3>
         <button class="icon-btn" data-close="wsModal">✕</button>
       </div>
       <form id="wsForm">
@@ -283,16 +363,16 @@
 
           <div class="form-section full">Google Drive Account</div>
           <div class="form-row">
-            <label for="driveEmailInput">Google Account Email</label>
-            <input id="driveEmailInput" type="email" placeholder="account@gmail.com" />
+            <label for="driveEmailInput">Google Account Label / Email</label>
+            <input id="driveEmailInput" type="text" placeholder="Optional label (avoid raw secrets)" />
           </div>
           <div class="form-row">
             <label for="drivePendingIdInput">Pending Folder ID</label>
-            <input id="drivePendingIdInput" type="text" placeholder="Optional non-secret folder ID" />
+            <input id="drivePendingIdInput" type="text" placeholder="Optional Drive folder ID" />
           </div>
           <div class="form-row">
             <label for="drivePostedIdInput">Posted Folder ID</label>
-            <input id="drivePostedIdInput" type="text" placeholder="Optional non-secret folder ID" />
+            <input id="drivePostedIdInput" type="text" placeholder="Optional Drive folder ID" />
           </div>
           <div class="form-row">
             <label for="drivePendingSecretInput">Pending Folder Secret Name</label>
@@ -321,12 +401,12 @@
             </select>
           </div>
           <div class="form-row">
-            <label for="schedLimitInput">Daily Limit</label>
-            <input id="schedLimitInput" type="number" min="1" max="10" value="1" />
+            <label for="schedLimitInput">Daily Limit (0 = Unlimited)</label>
+            <input id="schedLimitInput" type="number" min="0" max="100" value="0" />
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" data-close="wsModal">Cancel</button>
+          <button type="button" class="btn btn-glass" data-close="wsModal">Cancel</button>
           <button type="submit" class="btn btn-primary">Save to GitHub Repo</button>
         </div>
       </form>
@@ -335,7 +415,7 @@
 
   <!-- Run Workflow Modal -->
   <div class="modal-backdrop hidden" id="runModal">
-    <div class="modal">
+    <div class="modal glass-panel">
       <div class="modal-header">
         <h3>Run GitHub Action Workflow</h3>
         <button class="icon-btn" data-close="runModal">✕</button>
@@ -364,7 +444,7 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" data-close="runModal">Cancel</button>
+        <button class="btn btn-glass" data-close="runModal">Cancel</button>
         <button class="btn btn-primary" id="confirmRunBtn">Dispatch Workflow</button>
       </div>
     </div>

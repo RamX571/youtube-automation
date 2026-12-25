@@ -37,7 +37,7 @@
         "cron": "30 4 * * *",
         "humanTime": "Daily 10:00 AM IST",
         "timezone": "Asia/Kolkata",
-        "dailyLimit": 1,
+        "dailyLimit": 0,
         "sourceMode": "drive"
       },
       "connectedVia": "GitHub Actions OAuth 2.0",

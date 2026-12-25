@@ -82,7 +82,7 @@ jobs:
           GDRIVE_POSTED_FOLDER_ID: ${{ secrets.GDRIVE_POSTED_FOLDER_ID }}
           YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS }}
           YT_CATEGORY_ID: ${{ vars.YT_CATEGORY_ID }}
-          DAILY_LIMIT: ${{ vars.DAILY_LIMIT || '1' }}
+          DAILY_LIMIT: ${{ vars.DAILY_LIMIT || '0' }}
           TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Kolkata' }}
           SOURCE_MODE: ${{ inputs.source || vars.SOURCE_MODE || 'auto' }}
           INPUT_VIDEO_URL: ${{ inputs.video_url }}

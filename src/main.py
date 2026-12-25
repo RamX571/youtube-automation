@@ -131,16 +131,17 @@ def run(args: argparse.Namespace) -> int:
     source_mode = settings.resolve_source_mode(override=args.source, video_url=args.video_url)
 
     today_count = state.uploads_on_date(settings.timezone)
+    limit_label = "unlimited" if settings.daily_limit == 0 else str(settings.daily_limit)
     logger.info(
-        "Daily YouTube Automation | mode=%s | timezone=%s | uploaded_today=%d/%d | dry_run=%s",
+        "Daily YouTube Automation | mode=%s | timezone=%s | uploaded_today=%d/%s | dry_run=%s",
         source_mode,
         settings.timezone,
         today_count,
-        settings.daily_limit,
+        limit_label,
         args.dry_run,
     )
 
-    if not args.force and today_count >= settings.daily_limit:
+    if not args.force and settings.daily_limit > 0 and today_count >= settings.daily_limit:
         logger.info(
             "Daily limit (%d) already reached for %s. Nothing to upload today.",
             settings.daily_limit,
@@ -148,8 +149,20 @@ def run(args: argparse.Namespace) -> int:
         )
         return 0
 
-    remaining_today = settings.daily_limit - today_count if not args.force else max_uploads
-    budget = min(max_uploads, max(1, remaining_today))
+    if args.force or settings.daily_limit == 0:
+        remaining_today = None
+    else:
+        remaining_today = max(0, settings.daily_limit - today_count)
+
+    run_cap = None if max_uploads == 0 else max(1, max_uploads)
+    if remaining_today is None and run_cap is None:
+        budget = 10_000
+    elif remaining_today is None:
+        budget = run_cap
+    elif run_cap is None:
+        budget = max(1, remaining_today)
+    else:
+        budget = min(run_cap, max(1, remaining_today))
 
     youtube_service = None
     drive_service = None

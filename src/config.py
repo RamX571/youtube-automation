@@ -127,9 +127,9 @@ def load_settings(
 
     return Settings(
         timezone=str(environ.get("TIMEZONE") or raw.get("timezone") or "Asia/Kolkata").strip(),
-        daily_limit=_parse_int(environ.get("DAILY_LIMIT"), int(raw.get("daily_limit", 1)), 1),
+        daily_limit=_parse_int(environ.get("DAILY_LIMIT"), int(raw.get("daily_limit", 0)), 0),
         max_uploads_per_run=_parse_int(
-            environ.get("MAX_UPLOADS_PER_RUN"), int(raw.get("max_uploads_per_run", 1)), 1
+            environ.get("MAX_UPLOADS_PER_RUN"), int(raw.get("max_uploads_per_run", 0)), 0
         ),
         source_mode=source_mode,
         default_privacy_status=privacy,
