@@ -1,98 +1,51 @@
 (() => {
-  const REPO_OWNER = "RamX571";
-  const REPO_NAME = "youtube-automation";
+  const OWNER = "RamX571";
+  const REPO = "youtube-automation";
+  const BRANCH = "main";
+  const WORKFLOW_FILE = "daily-upload.yml";
 
-  const KNOWN_SECRETS = [
-    { name: "YT_CLIENT_ID", desc: "Google OAuth Client ID", required: true },
-    { name: "YT_CLIENT_SECRET", desc: "Google OAuth Client Secret", required: true },
-    { name: "YT_REFRESH_TOKEN", desc: "Channel 1 Refresh Token", required: true },
-    { name: "GDRIVE_FOLDER_ID", desc: "Drive Pending Videos Folder", required: true },
-    { name: "GDRIVE_POSTED_FOLDER_ID", desc: "Drive Posted Videos Folder", required: false },
-    { name: "YT_REFRESH_TOKEN_2", desc: "Channel 2 Refresh Token (Optional)", required: false },
-    { name: "GDRIVE_FOLDER_ID_2", desc: "Channel 2 Drive Folder (Optional)", required: false }
+  const EXPECTED_SECRETS = [
+    "YT_CLIENT_ID",
+    "YT_CLIENT_SECRET",
+    "YT_REFRESH_TOKEN",
+    "GDRIVE_FOLDER_ID",
+    "GDRIVE_POSTED_FOLDER_ID"
   ];
 
   const I18N = {
     en: {
-      tabHome: "Home",
-      tabChannels: "Channels",
-      tabActivity: "Activity",
-      signInBtn: "Sign In",
-      runBtn: "▶ Run Upload",
-      switchBtn: "Switch Channel",
-      addSecretBtn: "+ Add Secret",
-      statChannels: "Channels",
-      statLimit: "Daily Limit",
-      statUploads: "Uploads",
-      secretsTitle: "GitHub Repo Secrets",
-      secretsSub: "Values stay encrypted inside GitHub Actions. Never paste secrets in chat.",
-      addOnGhBtn: "+ Add on GitHub ↗",
-      channelsTitle: "Workspaces & YouTube Channels",
-      channelsSub: "Add multiple channels, switch active workspace, or connect live stats.",
-      addWsBtn: "+ New Channel",
-      ytConnectTitle: "Connect YouTube Account (Live Stats)",
-      ytConnectSub: "Enter your public OAuth Client ID (never Client Secret) to preview channel avatar, subscribers & videos.",
-      saveBtn: "Save",
-      connectYtBtn: "Connect YouTube",
-      runsTitle: "Recent GitHub Actions",
-      historyTitle: "Uploaded Videos"
+      channelsTitle: "Connected YouTube Channels",
+      channelsSub: "Click Add New Channel to sign in with Gmail and connect that account's YouTube channel directly.",
+      addChannelBtn: "+ Add New Channel",
+      videosTitle: "Scheduled & Uploaded Videos",
+      testRunBtn: "Test Run",
+      runNowBtn: "▶ Upload Now",
+      setupTitle: "Auto-Config & Secrets Status"
     },
     hi: {
-      tabHome: "होम",
-      tabChannels: "चैनल",
-      tabActivity: "एक्टिविटी",
-      signInBtn: "साइन इन",
-      runBtn: "▶ अपलोड चलाएं",
-      switchBtn: "चैनल बदलें",
-      addSecretBtn: "+ सीक्रेट जोड़ें",
-      statChannels: "चैनल",
-      statLimit: "डेली लिमिट",
-      statUploads: "अपलोड्स",
-      secretsTitle: "GitHub रिपो Secrets",
-      secretsSub: "सीक्रेट वैल्यू GitHub Actions में एन्क्रिप्टेड रहती हैं। चैट में कभी पेस्ट न करें।",
-      addOnGhBtn: "+ GitHub पर जोड़ें ↗",
-      channelsTitle: "वर्कस्पेस और YouTube चैनल",
-      channelsSub: "मल्टीपल चैनल जोड़ें, एक्टिव चैनल बदलें और लाइव स्टैट्स कनेक्ट करें।",
-      addWsBtn: "+ नया चैनल",
-      ytConnectTitle: "YouTube अकाउंट कनेक्ट करें (लाइव स्टैट्स)",
-      ytConnectSub: "पब्लिक OAuth Client ID डालकर (Client Secret नहीं) चैनल अवतार, सब्सक्राइबर्स और वीडियो देखें।",
-      saveBtn: "सेव",
-      connectYtBtn: "YouTube कनेक्ट करें",
-      runsTitle: "हाल के GitHub Actions",
-      historyTitle: "अपलोड वीडियो"
+      channelsTitle: "कनेक्टेड YouTube चैनल",
+      channelsSub: "Add New Channel पर क्लिक करके Gmail से साइन इन करें — उस Gmail का YouTube चैनल सीधे कनेक्ट हो जाएगा।",
+      addChannelBtn: "+ नया चैनल जोड़ें",
+      videosTitle: "शेड्यूल्ड और अपलोड वीडियो",
+      testRunBtn: "टेस्ट रन",
+      runNowBtn: "▶ अभी अपलोड करें",
+      setupTitle: "ऑटो-कॉन्फ़िग और Secrets स्टेटस"
     }
   };
 
   const state = {
-    lang: localStorage.getItem("yt_hub_lang") || "en",
-    config: {
-      version: 1,
-      activeWorkspaceId: "ws-default",
-      repo: { owner: REPO_OWNER, name: REPO_NAME, branch: "main", workflowFile: "daily-upload.yml" },
-      workspaces: [
-        {
-          id: "ws-default",
-          name: "Main Hindi Channel",
-          status: "active",
-          youtube: {
-            channelName: "Main Channel (OAuth Ready)",
-            channelHandle: "@yourchannel",
-            privacyStatus: "private",
-            refreshTokenSecret: "YT_REFRESH_TOKEN"
-          },
-          drive: { pendingFolderSecret: "GDRIVE_FOLDER_ID" },
-          schedule: { humanTime: "Daily 10:00 AM IST", dailyLimit: 0, sourceMode: "drive" }
-        }
-      ]
-    },
-    configSha: null,
+    lang: localStorage.getItem("yt_studio_lang") || "en",
+    token: localStorage.getItem("yt_studio_gh_token") || "",
+    googleClientId: localStorage.getItem("yt_studio_google_cid") || "",
+    user: null,
+    channels: [],
+    channelsSha: null,
     uploads: [],
     runs: [],
     secretNames: null,
-    token: localStorage.getItem("yt_hub_gh_token") || "",
-    user: null,
-    googleClientId: localStorage.getItem("yt_hub_google_client_id") || "",
-    ytAccounts: JSON.parse(localStorage.getItem("yt_hub_yt_accounts") || "[]")
+    repoVars: {},
+    settings: {},
+    activeChannelId: ""
   };
 
   const $ = (id) => document.getElementById(id);
@@ -103,473 +56,531 @@
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;");
 
+  const b64Decode = (b64) =>
+    new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s+/g, "")), (c) => c.charCodeAt(0)));
+  const b64Encode = (str) => btoa(String.fromCharCode(...new TextEncoder().encode(str)));
+
   function toast(msg, isErr = false) {
     const el = $("toast");
     el.textContent = msg;
-    el.style.borderColor = isErr ? "var(--danger)" : "var(--cyan)";
+    el.style.borderColor = isErr ? "var(--red)" : "var(--cyan)";
     el.classList.remove("hidden");
     clearTimeout(toast._t);
-    toast._t = setTimeout(() => el.classList.add("hidden"), 3500);
+    toast._t = setTimeout(() => el.classList.add("hidden"), 3800);
   }
 
-  const b64Decode = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s+/g, "")), (c) => c.charCodeAt(0)));
-  const b64Encode = (str) => btoa(String.fromCharCode(...new TextEncoder().encode(str)));
+  function compact(n) {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return "—";
+    if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
+    if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;
+    return String(num);
+  }
 
   async function gh(path, opts = {}) {
     const headers = { Accept: "application/vnd.github+json", ...(opts.headers || {}) };
     if (state.token) headers.Authorization = `Bearer ${state.token}`;
     const r = await fetch(`https://api.github.com${path}`, { ...opts, headers });
     if (!r.ok) {
-      let msg = `GitHub ${r.status}`;
+      let msg = `GitHub API error (${r.status})`;
       try { msg = (await r.json()).message || msg; } catch {}
       throw new Error(msg);
     }
     return r.status === 204 ? null : r.json();
   }
 
-  function activeWs() {
-    return state.config.workspaces.find((w) => w.id === state.config.activeWorkspaceId) || state.config.workspaces[0];
-  }
+  /* ==================== AUTO-CONFIGURE FROM GITHUB ==================== */
+  async function autoConfigureFromGitHub() {
+    // 1. Verify GitHub token
+    const user = await gh("/user");
+    state.user = user;
 
-  async function loadSnapshots() {
+    // 2. Load channels (prefer config/channels.json, fallback to config/workspaces.json)
+    state.channels = [];
+    state.channelsSha = null;
     try {
-      const r = await fetch("data/workspaces.json", { cache: "no-store" });
-      if (r.ok) state.config = await r.json();
-    } catch {}
-    try {
-      const r = await fetch("data/uploaded.json", { cache: "no-store" });
-      if (r.ok) state.uploads = (await r.json()).uploads || [];
-    } catch {}
-  }
-
-  async function loadGitHub() {
-    if (!state.token) return;
-    try {
-      state.user = await gh("/user");
-    } catch (e) {
-      state.user = null;
-      toast(`Sign-in failed: ${e.message}`, true);
-      return;
+      const f = await gh(`/repos/${OWNER}/${REPO}/contents/config/channels.json`);
+      state.channelsSha = f.sha;
+      const data = JSON.parse(b64Decode(f.content));
+      state.channels = Array.isArray(data.channels) ? data.channels : [];
+      state.activeChannelId = data.activeChannelId || state.channels[0]?.id || "";
+    } catch {
+      // Auto-migrate existing repo config if present
+      try {
+        const f = await gh(`/repos/${OWNER}/${REPO}/contents/config/workspaces.json`);
+        const wsData = JSON.parse(b64Decode(f.content));
+        const list = Array.isArray(wsData.workspaces) ? wsData.workspaces : [];
+        state.channels = list.map((w, idx) => ({
+          id: w.youtube?.channelId || `ch-${idx + 1}`,
+          name: w.youtube?.channelName || w.name || `Channel ${idx + 1}`,
+          handle: w.youtube?.channelHandle || "",
+          avatar: "",
+          subs: null,
+          videos: null,
+          privacy: w.youtube?.privacyStatus || "private",
+          refreshTokenSecret: w.youtube?.refreshTokenSecret || (idx === 0 ? "YT_REFRESH_TOKEN" : `YT_REFRESH_TOKEN_${idx + 1}`),
+          connectedVia: "GitHub Secrets"
+        }));
+        state.activeChannelId = state.channels[0]?.id || "";
+      } catch {}
     }
+
+    // 3. Load uploaded / scheduled videos ledger
     try {
-      const f = await gh(`/repos/${REPO_OWNER}/${REPO_NAME}/contents/config/workspaces.json`);
-      state.configSha = f.sha;
-      state.config = JSON.parse(b64Decode(f.content));
-    } catch {}
-    try {
-      const f = await gh(`/repos/${REPO_OWNER}/${REPO_NAME}/contents/state/uploaded.json`);
+      const f = await gh(`/repos/${OWNER}/${REPO}/contents/state/uploaded.json`);
       state.uploads = JSON.parse(b64Decode(f.content)).uploads || [];
-    } catch {}
+    } catch {
+      state.uploads = [];
+    }
+
+    // 4. Load settings.json
     try {
-      const s = await gh(`/repos/${REPO_OWNER}/${REPO_NAME}/actions/secrets`);
+      const f = await gh(`/repos/${OWNER}/${REPO}/contents/config/settings.json`);
+      state.settings = JSON.parse(b64Decode(f.content));
+    } catch {
+      state.settings = {};
+    }
+
+    // 5. Auto-detect GitHub Actions Variables
+    try {
+      const v = await gh(`/repos/${OWNER}/${REPO}/actions/variables`);
+      const map = {};
+      (v.variables || []).forEach((item) => { map[item.name] = item.value; });
+      state.repoVars = map;
+    } catch {
+      state.repoVars = {};
+    }
+
+    // 6. Auto-detect GitHub Secrets names (values are always encrypted by GitHub)
+    try {
+      const s = await gh(`/repos/${OWNER}/${REPO}/actions/secrets`);
       state.secretNames = new Set((s.secrets || []).map((x) => x.name));
     } catch {
       state.secretNames = null;
     }
-    await loadRuns();
-  }
 
-  async function loadRuns() {
-    if (!state.token) return;
+    // 7. Load recent GitHub Actions runs
     try {
-      const data = await gh(`/repos/${REPO_OWNER}/${REPO_NAME}/actions/runs?per_page=10`);
-      state.runs = data.workflow_runs || [];
-      renderActivity();
-    } catch (e) {
-      $("runsWrap").innerHTML = `<p class="muted sm">Could not load runs: ${esc(e.message)}</p>`;
+      const r = await gh(`/repos/${OWNER}/${REPO}/actions/runs?per_page=10`);
+      state.runs = r.workflow_runs || [];
+    } catch {
+      state.runs = [];
     }
+
+    showAppView();
+    renderAll();
   }
 
-  async function saveConfig(msg) {
-    if (!state.user) return toast("Sign in with GitHub first.", true);
-    const body = {
-      message: msg,
-      content: b64Encode(JSON.stringify(state.config, null, 2) + "\n"),
-      branch: state.config.repo?.branch || "main"
+  async function saveChannelsToGitHub(commitMsg) {
+    const payloadData = {
+      version: 1,
+      activeChannelId: state.activeChannelId || state.channels[0]?.id || "",
+      channels: state.channels
     };
-    if (state.configSha) body.sha = state.configSha;
-    const res = await gh(`/repos/${REPO_OWNER}/${REPO_NAME}/contents/config/workspaces.json`, {
+    const body = {
+      message: commitMsg,
+      content: b64Encode(JSON.stringify(payloadData, null, 2) + "\n"),
+      branch: BRANCH
+    };
+    if (state.channelsSha) body.sha = state.channelsSha;
+
+    const res = await gh(`/repos/${OWNER}/${REPO}/contents/config/channels.json`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
-    state.configSha = res.content.sha;
-    toast("Saved to GitHub!");
+    state.channelsSha = res.content.sha;
   }
 
-  async function dispatchUpload(inputs) {
-    if (!state.user) return toast("Sign in with GitHub first.", true);
+  async function triggerUpload({ dryRun = false } = {}) {
     try {
-      await gh(`/repos/${REPO_OWNER}/${REPO_NAME}/actions/workflows/daily-upload.yml/dispatches`, {
+      await gh(`/repos/${OWNER}/${REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ref: "main", inputs })
-      });
-      toast("Workflow dispatched!");
-      setTimeout(loadRuns, 3000);
-    } catch (e) {
-      toast(`Failed: ${e.message}`, true);
-    }
-  }
-
-  function renderI18n() {
-    const d = I18N[state.lang] || I18N.en;
-    document.querySelectorAll("[data-i18n]").forEach((el) => {
-      if (d[el.dataset.i18n]) el.textContent = d[el.dataset.i18n];
-    });
-    $("langToggle").textContent = state.lang === "en" ? "EN / हिं" : "हिं / EN";
-  }
-
-  function renderHome() {
-    const ws = activeWs();
-    const signedIn = Boolean(state.user);
-    document.querySelectorAll(".auth-only").forEach((el) => el.classList.toggle("hidden", !signedIn));
-
-    $("authBtn").textContent = signedIn ? `@${state.user.login}` : I18N[state.lang].signInBtn;
-    $("authBtn").className = signedIn ? "btn btn-ghost" : "btn btn-primary";
-    $("modePill").innerHTML = `<span class="dot ${signedIn ? "online" : ""}"></span> <span>${signedIn ? "Owner" : "Read-Only"}</span>`;
-
-    if (ws) {
-      $("activeName").textContent = ws.name;
-      $("activeSub").textContent = `${ws.youtube?.channelName || "Channel"} • ${ws.schedule?.humanTime || "On-demand"}`;
-      const lim = Number(ws.schedule?.dailyLimit ?? 0);
-      $("limitPill").textContent = lim === 0 ? "∞ Unlimited" : `${lim} / day`;
-      $("statLimit").textContent = lim === 0 ? "∞" : String(lim);
-    }
-    $("statChannels").textContent = String(state.config.workspaces.length);
-    $("statUploads").textContent = String(state.uploads.length);
-
-    // Secrets checklist
-    $("secretList").innerHTML = KNOWN_SECRETS.map((s) => {
-      const hasList = state.secretNames !== null;
-      const isSet = hasList ? state.secretNames.has(s.name) : false;
-      const rowCls = hasList ? (isSet ? "is-ok" : s.required ? "is-miss" : "") : "";
-      const badge = hasList
-        ? isSet
-          ? `<span class="pill ok">✓ Set</span>`
-          : `<span class="pill ${s.required ? "warn" : ""}">${s.required ? "Missing" : "Optional"}</span>`
-        : `<button class="btn btn-ghost btn-sm" data-copy-sec="${esc(s.name)}">Copy</button>`;
-      return `
-        <div class="secret-row ${rowCls}">
-          <div>
-            <div class="secret-name">${esc(s.name)}</div>
-            <div class="secret-desc">${esc(s.desc)}</div>
-          </div>
-          ${badge}
-        </div>`;
-    }).join("");
-
-    document.querySelectorAll("[data-copy-sec]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(btn.dataset.copySec);
-          toast(`Copied ${btn.dataset.copySec}`);
-        } catch {}
-      });
-    });
-  }
-
-  function renderChannels() {
-    const signedIn = Boolean(state.user);
-    $("wsGrid").innerHTML = state.config.workspaces
-      .map((ws) => {
-        const isAct = ws.id === state.config.activeWorkspaceId;
-        const lim = Number(ws.schedule?.dailyLimit ?? 0) === 0 ? "∞ Unlimited" : `${ws.schedule.dailyLimit}/day`;
-        return `
-        <div class="ws-card glass-soft ${isAct ? "active" : ""}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <div class="ws-title">${esc(ws.name)}</div>
-            ${isAct ? `<span class="pill accent">Active</span>` : ""}
-          </div>
-          <div class="ws-meta">
-            ${esc(ws.youtube?.channelName || "—")} (${esc(ws.youtube?.channelHandle || "")})<br/>
-            Token: <code>${esc(ws.youtube?.refreshTokenSecret || "YT_REFRESH_TOKEN")}</code><br/>
-            Limit: ${esc(lim)} • Privacy: ${esc(ws.youtube?.privacyStatus || "private")}
-          </div>
-          ${
-            signedIn
-              ? `<div class="ws-actions">
-                  ${!isAct ? `<button class="btn btn-primary btn-sm" data-act="${esc(ws.id)}">Use</button>` : ""}
-                  <button class="btn btn-ghost btn-sm" data-edit="${esc(ws.id)}">Edit</button>
-                  ${state.config.workspaces.length > 1 ? `<button class="btn btn-danger btn-sm" data-del="${esc(ws.id)}">Delete</button>` : ""}
-                </div>`
-              : ""
+        body: JSON.stringify({
+          ref: BRANCH,
+          inputs: {
+            source: state.repoVars.SOURCE_MODE || "auto",
+            dry_run: String(dryRun),
+            unlimited: "true"
           }
-        </div>`;
-      })
-      .join("");
-
-    document.querySelectorAll("[data-act]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        state.config.activeWorkspaceId = b.dataset.act;
-        await saveConfig(`chore: switch workspace to ${b.dataset.act}`);
-        renderAll();
-      })
-    );
-    document.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => openWsModal(b.dataset.edit)));
-    document.querySelectorAll("[data-del]").forEach((b) =>
-      b.addEventListener("click", async () => {
-        state.config.workspaces = state.config.workspaces.filter((w) => w.id !== b.dataset.del);
-        if (state.config.activeWorkspaceId === b.dataset.del) {
-          state.config.activeWorkspaceId = state.config.workspaces[0]?.id || "";
-        }
-        await saveConfig(`chore: delete workspace ${b.dataset.del}`);
-        renderAll();
-      })
-    );
-
-    $("googleClientIdInput").value = state.googleClientId;
-    $("ytAccountsList").innerHTML = state.ytAccounts.length
-      ? state.ytAccounts
-          .map(
-            (a) => `
-          <div class="yt-item">
-            ${a.avatar ? `<img src="${esc(a.avatar)}" alt="${esc(a.title)}" />` : ""}
-            <div style="flex:1">
-              <strong>${esc(a.title)}</strong>
-              <div class="muted sm">${esc(a.subs)} subs • ${esc(a.videos)} videos</div>
-            </div>
-          </div>`
-          )
-          .join("")
-      : "";
+        })
+      });
+      toast(dryRun ? "Test run started on GitHub Actions!" : "Upload started on GitHub Actions!");
+      setTimeout(async () => {
+        try {
+          const r = await gh(`/repos/${OWNER}/${REPO}/actions/runs?per_page=10`);
+          state.runs = r.workflow_runs || [];
+          renderVideosAndSchedule();
+        } catch {}
+      }, 3000);
+    } catch (e) {
+      toast(`Failed to trigger: ${e.message}`, true);
+    }
   }
 
-  function renderActivity() {
-    if (!state.user) {
-      $("runsWrap").innerHTML = `<p class="muted sm">Sign in with GitHub to view live Actions runs.</p>`;
-    } else if (!state.runs.length) {
-      $("runsWrap").innerHTML = `<p class="muted sm">No workflow runs yet.</p>`;
-    } else {
-      $("runsWrap").innerHTML = `
-        <table>
-          <thead><tr><th>Workflow</th><th>Status</th><th>Time</th><th>Logs</th></tr></thead>
-          <tbody>
-            ${state.runs
-              .map((r) => {
-                const st = r.conclusion || r.status;
-                const cls = st === "success" ? "ok" : st === "failure" ? "bad" : "warn";
-                return `<tr>
-                  <td>${esc(r.name)}</td>
-                  <td><span class="pill ${cls}">${esc(st)}</span></td>
-                  <td>${esc(new Date(r.created_at).toLocaleString())}</td>
-                  <td><a href="${esc(r.html_url)}" target="_blank" rel="noopener noreferrer">Open ↗</a></td>
-                </tr>`;
-              })
-              .join("")}
-          </tbody>
-        </table>`;
+  /* ==================== DIRECT GMAIL → YOUTUBE CHANNEL SIGN-IN ==================== */
+  function startGmailYouTubeConnect(clientIdOverride) {
+    const cid = (clientIdOverride || state.googleClientId || "").trim();
+    if (!cid) {
+      $("promptClientIdInput").value = state.googleClientId || "";
+      $("oauthPromptModal").classList.remove("hidden");
+      return;
+    }
+    if (!window.google?.accounts?.oauth2) {
+      toast("Google Sign-In is still loading. Try again in 2 seconds.", true);
+      return;
     }
 
-    $("historyBadge").textContent = String(state.uploads.length);
-    $("historyWrap").innerHTML = state.uploads.length
-      ? `<table>
-          <thead><tr><th>Title</th><th>Privacy</th><th>Date</th><th>Link</th></tr></thead>
-          <tbody>
-            ${[...state.uploads]
-              .reverse()
-              .map(
-                (u) => `<tr>
-                  <td>${esc(u.title || u.filename)}</td>
-                  <td>${esc(u.privacy_status || "private")}</td>
-                  <td>${esc(u.uploaded_at_utc ? new Date(u.uploaded_at_utc).toLocaleDateString() : "—")}</td>
-                  <td>${u.youtube_url ? `<a href="${esc(u.youtube_url)}" target="_blank" rel="noopener noreferrer">Watch ↗</a>` : "—"}</td>
-                </tr>`
-              )
-              .join("")}
-          </tbody>
-        </table>`
-      : `<p class="muted sm">No uploads recorded yet.</p>`;
-  }
-
-  function renderAll() {
-    renderI18n();
-    renderHome();
-    renderChannels();
-    renderActivity();
-    $("runWsSelect").innerHTML = state.config.workspaces
-      .map((w) => `<option value="${esc(w.id)}">${esc(w.name)}</option>`)
-      .join("");
-  }
-
-  function switchTab(name) {
-    document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
-    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${name}`));
-  }
-
-  function openWsModal(editId = null) {
-    const ws = editId ? state.config.workspaces.find((w) => w.id === editId) : null;
-    $("wsModalTitle").textContent = ws ? "Edit Channel" : "Add Channel";
-    $("wsIdInput").value = ws?.id || "";
-    $("wsNameInput").value = ws?.name || "";
-    $("ytChannelNameInput").value = ws?.youtube?.channelName || "";
-    $("ytHandleInput").value = ws?.youtube?.channelHandle || "";
-    $("ytPrivacyInput").value = ws?.youtube?.privacyStatus || "private";
-    $("ytRefreshSecretInput").value = ws?.youtube?.refreshTokenSecret || "YT_REFRESH_TOKEN";
-    $("schedLimitInput").value = ws?.schedule?.dailyLimit ?? 0;
-    $("drivePendingSecretInput").value = ws?.drive?.pendingFolderSecret || "GDRIVE_FOLDER_ID";
-    $("wsModal").classList.remove("hidden");
-  }
-
-  function connectGoogleYouTube() {
-    const cid = ($("googleClientIdInput").value || state.googleClientId).trim();
-    if (!cid) return toast("Enter your public Google OAuth Client ID first.", true);
-    if (!window.google?.accounts?.oauth2) return toast("Google script loading, try again.", true);
     state.googleClientId = cid;
-    localStorage.setItem("yt_hub_google_client_id", cid);
+    localStorage.setItem("yt_studio_google_cid", cid);
+
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: cid,
       scope: "https://www.googleapis.com/auth/youtube.readonly",
       prompt: "select_account",
       callback: async (resp) => {
-        if (!resp.access_token) return toast("Sign-in canceled.", true);
+        if (resp.error || !resp.access_token) {
+          toast("Gmail sign-in was canceled.", true);
+          return;
+        }
         try {
-          const d = await (await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true", {
-            headers: { Authorization: `Bearer ${resp.access_token}` }
-          })).json();
-          const ch = d.items?.[0];
-          if (!ch) return toast("No YouTube channel found.", true);
-          const entry = {
-            id: ch.id,
-            title: ch.snippet?.title || "Channel",
-            avatar: ch.snippet?.thumbnails?.default?.url || "",
-            subs: ch.statistics?.subscriberCount ?? "0",
-            videos: ch.statistics?.videoCount ?? "0"
-          };
-          const i = state.ytAccounts.findIndex((x) => x.id === entry.id);
-          if (i >= 0) state.ytAccounts[i] = entry;
-          else state.ytAccounts.push(entry);
-          localStorage.setItem("yt_hub_yt_accounts", JSON.stringify(state.ytAccounts));
-          renderChannels();
-          toast(`Connected ${entry.title}!`);
-        } catch (e) {
-          toast(`YouTube error: ${e.message}`, true);
+          const ytRes = await fetch(
+            "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",
+            { headers: { Authorization: `Bearer ${resp.access_token}` } }
+          );
+          if (!ytRes.ok) throw new Error(`YouTube API (${ytRes.status})`);
+          const data = await ytRes.json();
+          const items = data.items || [];
+          if (!items.length) {
+            toast("No YouTube channel found on this Gmail account.", true);
+            return;
+          }
+
+          items.forEach((ch) => {
+            const slotNum = state.channels.length + 1;
+            const entry = {
+              id: ch.id,
+              name: ch.snippet?.title || "YouTube Channel",
+              handle: ch.snippet?.customUrl || "",
+              avatar: ch.snippet?.thumbnails?.default?.url || "",
+              subs: ch.statistics?.subscriberCount ?? "0",
+              videos: ch.statistics?.videoCount ?? "0",
+              privacy: state.repoVars.YT_PRIVACY_STATUS || "private",
+              refreshTokenSecret: slotNum === 1 ? "YT_REFRESH_TOKEN" : `YT_REFRESH_TOKEN_${slotNum}`,
+              connectedVia: "Gmail OAuth",
+              connectedAt: new Date().toISOString()
+            };
+            const idx = state.channels.findIndex((c) => c.id === entry.id);
+            if (idx >= 0) state.channels[idx] = { ...state.channels[idx], ...entry };
+            else state.channels.push(entry);
+          });
+
+          if (!state.activeChannelId && state.channels[0]) {
+            state.activeChannelId = state.channels[0].id;
+          }
+
+          await saveChannelsToGitHub(`feat: connect YouTube channel ${items[0].snippet?.title || ""}`);
+          renderAll();
+          toast(`Connected ${items[0].snippet?.title || "channel"}!`);
+        } catch (err) {
+          toast(`Could not connect channel: ${err.message}`, true);
         }
       }
     });
+
     client.requestAccessToken();
   }
 
-  function bind() {
-    document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchTab(t.dataset.tab)));
-    document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => $(b.dataset.close).classList.add("hidden")));
+  /* ==================== UI SWITCHING & RENDER ==================== */
+  function showGateView(errMsg = "") {
+    $("appView").classList.add("hidden");
+    $("authGate").classList.remove("hidden");
+    if (errMsg) {
+      $("loginError").textContent = errMsg;
+      $("loginError").classList.remove("hidden");
+    } else {
+      $("loginError").classList.add("hidden");
+    }
+  }
 
-    $("langToggle").addEventListener("click", () => {
+  function showAppView() {
+    $("authGate").classList.add("hidden");
+    $("appView").classList.remove("hidden");
+  }
+
+  function applyI18n() {
+    const d = I18N[state.lang] || I18N.en;
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      if (d[el.dataset.i18n]) el.textContent = d[el.dataset.i18n];
+    });
+    $("langBtn").textContent = state.lang === "en" ? "EN / हिं" : "हिं / EN";
+    $("gateLangBtn").textContent = state.lang === "en" ? "EN / हिं" : "हिं / EN";
+  }
+
+  function renderHeader() {
+    if (!state.user) return;
+    $("userLogin").textContent = `@${state.user.login}`;
+    if (state.user.avatar_url) {
+      $("userAvatar").src = state.user.avatar_url;
+      $("userAvatar").classList.remove("hidden");
+    }
+  }
+
+  function renderChannels() {
+    const grid = $("channelsGrid");
+    if (!state.channels.length) {
+      grid.innerHTML = `<div class="empty-state">No YouTube channels connected yet. Click <strong>+ Add New Channel</strong> to sign in with Gmail.</div>`;
+      return;
+    }
+
+    grid.innerHTML = state.channels
+      .map((ch) => {
+        const isPrimary = ch.id === state.activeChannelId;
+        const secretReady = state.secretNames ? state.secretNames.has(ch.refreshTokenSecret) : null;
+        const statusBadge =
+          secretReady === true
+            ? `<span class="badge ok">Auto-Upload Ready</span>`
+            : secretReady === false
+            ? `<span class="badge warn">Needs ${esc(ch.refreshTokenSecret)}</span>`
+            : `<span class="badge info">${esc(ch.connectedVia || "Connected")}</span>`;
+
+        return `
+        <article class="channel-card ${isPrimary ? "is-primary" : ""}">
+          <div class="channel-top">
+            <div class="channel-avatar">
+              ${ch.avatar ? `<img src="${esc(ch.avatar)}" alt="${esc(ch.name)}" />` : esc((ch.name || "Y")[0].toUpperCase())}
+            </div>
+            <div class="channel-info">
+              <div class="channel-name">${esc(ch.name)}</div>
+              <div class="channel-handle">${esc(ch.handle || "YouTube Channel")}</div>
+            </div>
+            ${isPrimary ? `<span class="badge info">Active</span>` : ""}
+          </div>
+
+          <div class="channel-stats">
+            <span><strong>${compact(ch.subs)}</strong> subs</span>
+            <span><strong>${compact(ch.videos)}</strong> videos</span>
+            <span><strong>${esc(ch.privacy || "private")}</strong></span>
+          </div>
+
+          <div class="channel-foot">
+            ${statusBadge}
+            <div class="btn-row">
+              ${!isPrimary ? `<button class="btn btn-ghost btn-sm" data-set-active="${esc(ch.id)}">Use</button>` : ""}
+              <button class="btn btn-danger btn-sm" data-remove-ch="${esc(ch.id)}">Remove</button>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join("");
+
+    grid.querySelectorAll("[data-set-active]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        state.activeChannelId = b.dataset.setActive;
+        await saveChannelsToGitHub(`chore: set active channel ${state.activeChannelId}`);
+        renderChannels();
+        toast("Active channel updated!");
+      })
+    );
+
+    grid.querySelectorAll("[data-remove-ch]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const id = b.dataset.removeCh;
+        state.channels = state.channels.filter((c) => c.id !== id);
+        if (state.activeChannelId === id) {
+          state.activeChannelId = state.channels[0]?.id || "";
+        }
+        await saveChannelsToGitHub(`chore: remove channel ${id}`);
+        renderChannels();
+        toast("Channel removed.");
+      })
+    );
+  }
+
+  function renderVideosAndSchedule() {
+    const tz = state.repoVars.TIMEZONE || state.settings.timezone || "Asia/Kolkata";
+    const dailyLimit = state.repoVars.DAILY_LIMIT ?? state.settings.daily_limit ?? 0;
+    const limitText = Number(dailyLimit) === 0 ? "∞ Unlimited" : `${dailyLimit} / day`;
+    const source = state.repoVars.SOURCE_MODE || state.settings.source_mode || "drive";
+    const lastRun = state.runs[0];
+    const lastRunText = lastRun ? `${lastRun.conclusion || lastRun.status} • ${new Date(lastRun.created_at).toLocaleString()}` : "No runs yet";
+
+    $("scheduleSummary").textContent = `Daily auto-schedule • ${tz} • ${limitText}`;
+
+    $("scheduleStrip").innerHTML = `
+      <div class="sched-item">
+        <div class="sched-label">Next Schedule</div>
+        <div class="sched-val">Daily 10:00 AM IST</div>
+      </div>
+      <div class="sched-item">
+        <div class="sched-label">Upload Source</div>
+        <div class="sched-val">${esc(source)}</div>
+      </div>
+      <div class="sched-item">
+        <div class="sched-label">Upload Limit</div>
+        <div class="sched-val">${esc(limitText)}</div>
+      </div>
+      <div class="sched-item">
+        <div class="sched-label">Last Action Run</div>
+        <div class="sched-val" style="font-size:0.84rem">${esc(lastRunText)}</div>
+      </div>
+    `;
+
+    // Combine scheduled videos + uploaded videos cleanly
+    const scheduled = state.uploads.filter((u) => u.publish_at && new Date(u.publish_at) > new Date());
+    const recent = [...state.uploads].reverse();
+
+    if (!recent.length) {
+      $("videosTableWrap").innerHTML = `<div class="empty-state">No scheduled or uploaded videos yet. Videos added to your Google Drive pending folder will upload automatically on schedule.</div>`;
+      return;
+    }
+
+    $("videosTableWrap").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Video Title</th>
+            <th>Status</th>
+            <th>Schedule / Uploaded</th>
+            <th>Privacy</th>
+            <th>Link</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${recent
+            .map((u) => {
+              const isScheduled = scheduled.includes(u);
+              const dt = isScheduled ? new Date(u.publish_at).toLocaleString() : u.uploaded_at_utc ? new Date(u.uploaded_at_utc).toLocaleString() : "—";
+              return `<tr>
+                <td><strong>${esc(u.title || u.filename || "Untitled")}</strong></td>
+                <td><span class="badge ${isScheduled ? "info" : "ok"}">${isScheduled ? "Scheduled" : "Uploaded"}</span></td>
+                <td>${esc(dt)}</td>
+                <td><span class="badge">${esc(u.privacy_status || "private")}</span></td>
+                <td>${u.youtube_url ? `<a href="${esc(u.youtube_url)}" target="_blank" rel="noopener noreferrer">Watch ↗</a>` : "—"}</td>
+              </tr>`;
+            })
+            .join("")}
+        </tbody>
+      </table>`;
+  }
+
+  function renderSecretsCompact() {
+    $("googleClientIdInput").value = state.googleClientId || "";
+    $("secretsCompact").innerHTML = EXPECTED_SECRETS.map((name) => {
+      const ok = state.secretNames ? state.secretNames.has(name) : null;
+      const cls = ok === true ? "ok" : ok === false ? "warn" : "";
+      const icon = ok === true ? "✓" : ok === false ? "!" : "•";
+      return `<span class="badge ${cls}">${icon} ${esc(name)}</span>`;
+    }).join("");
+  }
+
+  function renderAll() {
+    applyI18n();
+    renderHeader();
+    renderChannels();
+    renderVideosAndSchedule();
+    renderSecretsCompact();
+  }
+
+  /* ==================== EVENTS ==================== */
+  function bindEvents() {
+    document.querySelectorAll("[data-close]").forEach((b) =>
+      b.addEventListener("click", () => $(b.dataset.close).classList.add("hidden"))
+    );
+
+    const toggleLang = () => {
       state.lang = state.lang === "en" ? "hi" : "en";
-      localStorage.setItem("yt_hub_lang", state.lang);
-      renderI18n();
-      renderHome();
-    });
+      localStorage.setItem("yt_studio_lang", state.lang);
+      applyI18n();
+    };
+    $("langBtn").addEventListener("click", toggleLang);
+    $("gateLangBtn").addEventListener("click", toggleLang);
 
-    $("goChannelsBtn").addEventListener("click", () => switchTab("channels"));
-    $("openSecretModalBtn").addEventListener("click", () => $("secretModal").classList.remove("hidden"));
-    $("runBtn").addEventListener("click", () => {
-      if (!state.user) return $("authModal").classList.remove("hidden");
-      $("runModal").classList.remove("hidden");
-    });
-
-    $("authBtn").addEventListener("click", () => {
-      if (state.user) {
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const token = $("ghTokenInput").value.trim();
+      if (!token) return;
+      const btn = $("loginSubmitBtn");
+      btn.disabled = true;
+      btn.textContent = "Connecting…";
+      $("loginError").classList.add("hidden");
+      state.token = token;
+      try {
+        await autoConfigureFromGitHub();
+        localStorage.setItem("yt_studio_gh_token", token);
+        toast("Auto-configured from GitHub!");
+      } catch (err) {
         state.token = "";
-        state.user = null;
-        state.secretNames = null;
-        state.runs = [];
-        localStorage.removeItem("yt_hub_gh_token");
-        renderAll();
-        toast("Signed out.");
-      } else {
-        $("authModal").classList.remove("hidden");
+        localStorage.removeItem("yt_studio_gh_token");
+        showGateView(`Sign-in failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Sign In & Auto-Configure";
       }
     });
 
-    $("saveAuthBtn").addEventListener("click", async () => {
-      state.token = $("ghTokenInput").value.trim();
-      if (state.token) localStorage.setItem("yt_hub_gh_token", state.token);
-      $("authModal").classList.add("hidden");
-      await loadGitHub();
-      renderAll();
+    $("signOutBtn").addEventListener("click", () => {
+      state.token = "";
+      state.user = null;
+      state.channels = [];
+      state.uploads = [];
+      state.runs = [];
+      state.secretNames = null;
+      localStorage.removeItem("yt_studio_gh_token");
+      $("ghTokenInput").value = "";
+      showGateView();
     });
 
-    $("secretSlotSelect").addEventListener("change", (e) => {
-      $("secretCmd").textContent = `gh secret set ${e.target.value} -R ${REPO_OWNER}/${REPO_NAME}`;
-    });
-    $("copySecretCmdBtn").addEventListener("click", async () => {
-      await navigator.clipboard.writeText($("secretCmd").textContent);
-      toast("Command copied!");
-    });
-    $("copySecretNameBtn").addEventListener("click", async () => {
-      await navigator.clipboard.writeText($("secretSlotSelect").value);
-      toast("Secret name copied!");
+    $("syncBtn").addEventListener("click", async () => {
+      try {
+        await autoConfigureFromGitHub();
+        toast("Synced from GitHub!");
+      } catch (err) {
+        toast(`Sync failed: ${err.message}`, true);
+      }
     });
 
-    $("addWsBtn").addEventListener("click", () => openWsModal());
-    $("wsForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const existingId = $("wsIdInput").value.trim();
-      const id = existingId || `ws-${Date.now().toString(36)}`;
-      const entry = {
-        id,
-        name: $("wsNameInput").value.trim(),
-        status: "active",
-        youtube: {
-          channelName: $("ytChannelNameInput").value.trim(),
-          channelHandle: $("ytHandleInput").value.trim(),
-          privacyStatus: $("ytPrivacyInput").value,
-          clientIdSecret: "YT_CLIENT_ID",
-          clientSecretSecret: "YT_CLIENT_SECRET",
-          refreshTokenSecret: $("ytRefreshSecretInput").value.trim() || "YT_REFRESH_TOKEN"
-        },
-        drive: {
-          pendingFolderSecret: $("drivePendingSecretInput").value.trim() || "GDRIVE_FOLDER_ID",
-          postedFolderSecret: "GDRIVE_POSTED_FOLDER_ID"
-        },
-        schedule: {
-          enabled: true,
-          cron: "30 4 * * *",
-          humanTime: "Daily 10:00 AM IST",
-          timezone: "Asia/Kolkata",
-          dailyLimit: Math.max(0, Number($("schedLimitInput").value || 0)),
-          sourceMode: "drive"
-        }
-      };
-      const i = state.config.workspaces.findIndex((w) => w.id === id);
-      if (i >= 0) state.config.workspaces[i] = entry;
-      else state.config.workspaces.push(entry);
-      $("wsModal").classList.add("hidden");
-      await saveConfig(`chore: save workspace ${entry.name}`);
-      renderAll();
+    $("settingsBtn").addEventListener("click", () => {
+      renderSecretsCompact();
+      $("settingsModal").classList.remove("hidden");
     });
 
-    $("runSourceSelect").addEventListener("change", (e) => {
-      $("runUrlWrap").classList.toggle("hidden", e.target.value !== "url");
-    });
-    $("confirmRunBtn").addEventListener("click", async () => {
-      const inputs = {
-        workspace_id: $("runWsSelect").value || "",
-        source: $("runSourceSelect").value,
-        video_url: $("runSourceSelect").value === "url" ? $("runVideoUrlInput").value.trim() : "",
-        unlimited: String($("runUnlimitedCheck").checked),
-        dry_run: String($("runDryRunCheck").checked)
-      };
-      $("runModal").classList.add("hidden");
-      await dispatchUpload(inputs);
-    });
-
-    $("refreshRunsBtn").addEventListener("click", loadRuns);
-    $("dryRunBtn").addEventListener("click", () => dispatchUpload({ workspace_id: state.config.activeWorkspaceId, source: "auto", dry_run: "true", unlimited: "false" }));
-
-    $("saveClientIdBtn").addEventListener("click", () => {
+    $("saveSettingsBtn").addEventListener("click", () => {
       state.googleClientId = $("googleClientIdInput").value.trim();
-      localStorage.setItem("yt_hub_google_client_id", state.googleClientId);
-      toast("Client ID saved locally.");
+      localStorage.setItem("yt_studio_google_cid", state.googleClientId);
+      $("settingsModal").classList.add("hidden");
+      toast("OAuth Client ID saved.");
     });
-    $("googleSignInBtn").addEventListener("click", connectGoogleYouTube);
+
+    $("addChannelBtn").addEventListener("click", () => startGmailYouTubeConnect());
+    $("continueGoogleSignInBtn").addEventListener("click", () => {
+      const cid = $("promptClientIdInput").value.trim();
+      if (!cid) return toast("Please enter a Google OAuth Client ID.", true);
+      $("oauthPromptModal").classList.add("hidden");
+      startGmailYouTubeConnect(cid);
+    });
+
+    $("dryRunBtn").addEventListener("click", () => triggerUpload({ dryRun: true }));
+    $("runNowBtn").addEventListener("click", () => triggerUpload({ dryRun: false }));
   }
 
-  (async () => {
-    bind();
-    await loadSnapshots();
-    if (state.token) await loadGitHub();
-    renderAll();
-  })();
+  /* ==================== BOOT ==================== */
+  async function init() {
+    bindEvents();
+    applyI18n();
+    if (state.token) {
+      try {
+        await autoConfigureFromGitHub();
+      } catch {
+        state.token = "";
+        localStorage.removeItem("yt_studio_gh_token");
+        showGateView();
+      }
+    } else {
+      showGateView();
+    }
+  }
+
+  init();
 })();

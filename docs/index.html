@@ -3,278 +3,193 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>YT AutoHub — Simple YouTube Automation</title>
+  <title>YT Studio — Channel &amp; Schedule Control</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%2322d3ee'/%3E%3Cstop offset='1' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Cpath d='M25 19v26l21-13z' fill='white'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
-  <!-- Subtle ambient glass backdrop -->
-  <div class="bg-glow" aria-hidden="true">
-    <div class="orb orb-1"></div>
-    <div class="orb orb-2"></div>
-    <div class="orb orb-3"></div>
+  <!-- Subtle ambient liquid backdrop -->
+  <div class="ambient" aria-hidden="true">
+    <div class="glow g1"></div>
+    <div class="glow g2"></div>
+    <div class="glow g3"></div>
   </div>
 
-  <div class="container">
-    <!-- Clean Top Header -->
-    <header class="topbar glass">
-      <div class="brand">
-        <div class="logo">▶</div>
+  <!-- =========================================================
+       GATE VIEW: Shown ONLY before GitHub Sign-In (No data visible)
+       ========================================================= -->
+  <main class="auth-gate" id="authGate">
+    <div class="gate-card glass">
+      <div class="gate-brand">
+        <div class="logo-mark">▶</div>
+        <h1>YT Studio</h1>
+        <p class="muted">Sign in with your GitHub account to load your connected YouTube channels and scheduled videos.</p>
+      </div>
+
+      <form id="loginForm" class="gate-form">
+        <div class="field">
+          <label for="ghTokenInput">GitHub Access Token</label>
+          <input
+            id="ghTokenInput"
+            type="password"
+            required
+            placeholder="github_pat_... or ghp_..."
+            autocomplete="off"
+          />
+          <span class="field-hint">
+            Stored only in this browser. Auto-connects to <code>RamX571/youtube-automation</code>.
+          </span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-full" id="loginSubmitBtn">
+          Sign In &amp; Auto-Configure
+        </button>
+
+        <div class="gate-error hidden" id="loginError" role="alert"></div>
+      </form>
+
+      <div class="gate-foot">
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
+          Create GitHub Token ↗
+        </a>
+        <span>•</span>
+        <button type="button" class="link-btn" id="gateLangBtn">EN / हिं</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- =========================================================
+       APP VIEW: Revealed ONLY after successful GitHub Sign-In
+       ========================================================= -->
+  <div class="app hidden" id="appView">
+    <header class="header glass">
+      <div class="header-brand">
+        <div class="logo-mark sm">▶</div>
         <div>
-          <div class="brand-name">YT AutoHub</div>
-          <a class="brand-repo" id="repoLink" href="https://github.com/RamX571/youtube-automation" target="_blank" rel="noopener noreferrer">RamX571/youtube-automation</a>
+          <div class="brand-title">YT Studio</div>
+          <div class="brand-meta">
+            <span class="status-dot"></span>
+            <span id="repoBadge">RamX571/youtube-automation</span>
+          </div>
         </div>
       </div>
 
-      <nav class="tabs" aria-label="Navigation">
-        <button class="tab active" data-tab="home" data-i18n="tabHome">Home</button>
-        <button class="tab" data-tab="channels" data-i18n="tabChannels">Channels</button>
-        <button class="tab" data-tab="activity" data-i18n="tabActivity">Activity</button>
-      </nav>
-
-      <div class="top-actions">
-        <button class="btn-icon" id="langToggle" title="EN / हिं">EN / हिं</button>
-        <button class="btn btn-primary" id="authBtn" data-i18n="signInBtn">Sign In</button>
+      <div class="header-actions">
+        <button class="btn btn-ghost btn-sm" id="langBtn">EN / हिं</button>
+        <button class="btn btn-ghost btn-sm" id="syncBtn" title="Refresh from GitHub">↻ Sync</button>
+        <button class="btn btn-ghost btn-sm" id="settingsBtn" title="OAuth &amp; GitHub Secrets">⚙ Setup</button>
+        <div class="user-pill">
+          <img id="userAvatar" alt="" class="hidden" />
+          <span id="userLogin">@user</span>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="signOutBtn">Sign Out</button>
       </div>
     </header>
 
-    <div id="toast" class="toast hidden" role="status"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <!-- HOME TAB -->
-    <section class="panel active" id="panel-home">
-      <!-- Active Channel Card -->
-      <div class="card glass hero-card">
-        <div class="hero-left">
-          <div class="pill-row">
-            <span class="pill live" id="modePill"><span class="dot"></span> <span id="modeLabel">Read-Only</span></span>
-            <span class="pill accent" id="limitPill">∞ Unlimited</span>
+    <main class="content">
+      <!-- 1. CONNECTED YOUTUBE CHANNELS -->
+      <section class="card glass">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="channelsTitle">Connected YouTube Channels</h2>
+            <p class="muted sm" data-i18n="channelsSub">Click Add New Channel to sign in with Gmail and connect that account's YouTube channel directly.</p>
           </div>
-          <h1 id="activeName">Main Hindi Channel</h1>
-          <p class="muted" id="activeSub">YouTube Shorts &amp; Video Automation • Daily 10:00 AM IST</p>
+          <button class="btn btn-primary" id="addChannelBtn" data-i18n="addChannelBtn">
+            + Add New Channel
+          </button>
+        </div>
 
+        <div class="channels-grid" id="channelsGrid"></div>
+      </section>
+
+      <!-- 2. SCHEDULED & UPLOADED VIDEOS -->
+      <section class="card glass">
+        <div class="section-head">
+          <div>
+            <h2 data-i18n="videosTitle">Scheduled &amp; Uploaded Videos</h2>
+            <p class="muted sm" id="scheduleSummary">Loading schedule from GitHub…</p>
+          </div>
           <div class="btn-row">
-            <button class="btn btn-primary" id="runBtn" data-i18n="runBtn">▶ Run Upload</button>
-            <button class="btn btn-ghost" id="goChannelsBtn" data-i18n="switchBtn">Switch Channel</button>
-            <button class="btn btn-ghost" id="openSecretModalBtn" data-i18n="addSecretBtn">+ Add Secret</button>
+            <button class="btn btn-ghost btn-sm" id="dryRunBtn" data-i18n="testRunBtn">Test Run</button>
+            <button class="btn btn-primary btn-sm" id="runNowBtn" data-i18n="runNowBtn">▶ Upload Now</button>
           </div>
         </div>
 
-        <div class="hero-stats">
-          <div class="stat glass-soft">
-            <strong id="statChannels">1</strong>
-            <span data-i18n="statChannels">Channels</span>
-          </div>
-          <div class="stat glass-soft">
-            <strong id="statLimit">∞</strong>
-            <span data-i18n="statLimit">Daily Limit</span>
-          </div>
-          <div class="stat glass-soft">
-            <strong id="statUploads">0</strong>
-            <span data-i18n="statUploads">Uploads</span>
-          </div>
-        </div>
-      </div>
+        <!-- Upcoming Schedule Row -->
+        <div class="schedule-strip" id="scheduleStrip"></div>
 
-      <!-- Simple Secrets Checklist -->
-      <div class="card glass">
-        <div class="card-head">
-          <div>
-            <h2 data-i18n="secretsTitle">GitHub Repo Secrets</h2>
-            <p class="muted sm" data-i18n="secretsSub">Values stay encrypted inside GitHub Actions. Never paste secrets in chat.</p>
-          </div>
-          <a class="btn btn-primary btn-sm" id="addSecretGhLink" href="https://github.com/RamX571/youtube-automation/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer" data-i18n="addOnGhBtn">+ Add on GitHub ↗</a>
-        </div>
-
-        <div class="secret-list" id="secretList"></div>
-      </div>
-    </section>
-
-    <!-- CHANNELS TAB -->
-    <section class="panel" id="panel-channels">
-      <div class="card glass">
-        <div class="card-head">
-          <div>
-            <h2 data-i18n="channelsTitle">Workspaces &amp; YouTube Channels</h2>
-            <p class="muted sm" data-i18n="channelsSub">Add multiple channels, switch active workspace, or connect live stats.</p>
-          </div>
-          <button class="btn btn-primary btn-sm auth-only hidden" id="addWsBtn" data-i18n="addWsBtn">+ New Channel</button>
-        </div>
-        <div class="ws-grid" id="wsGrid"></div>
-      </div>
-
-      <!-- Simple Google OAuth Connect -->
-      <div class="card glass">
-        <div class="card-head">
-          <div>
-            <h2 data-i18n="ytConnectTitle">Connect YouTube Account (Live Stats)</h2>
-            <p class="muted sm" data-i18n="ytConnectSub">Enter your public OAuth Client ID (never Client Secret) to preview channel avatar, subscribers &amp; videos.</p>
-          </div>
-        </div>
-        <div class="inline-form">
-          <input id="googleClientIdInput" type="text" placeholder="123456-xxxx.apps.googleusercontent.com" />
-          <button class="btn btn-ghost btn-sm" id="saveClientIdBtn" data-i18n="saveBtn">Save</button>
-          <button class="btn btn-primary btn-sm" id="googleSignInBtn" data-i18n="connectYtBtn">Connect YouTube</button>
-        </div>
-        <div id="ytAccountsList" class="yt-list"></div>
-      </div>
-    </section>
-
-    <!-- ACTIVITY TAB -->
-    <section class="panel" id="panel-activity">
-      <div class="card glass">
-        <div class="card-head">
-          <h2 data-i18n="runsTitle">Recent GitHub Actions</h2>
-          <div class="btn-row">
-            <button class="btn btn-ghost btn-sm" id="refreshRunsBtn">↻ Refresh</button>
-            <button class="btn btn-primary btn-sm auth-only hidden" id="dryRunBtn">Dry-Run</button>
-            <a class="btn btn-ghost btn-sm" href="https://github.com/RamX571/youtube-automation/actions" target="_blank" rel="noopener noreferrer">Open Actions ↗</a>
-          </div>
-        </div>
-        <div class="table-wrap" id="runsWrap"></div>
-      </div>
-
-      <div class="card glass">
-        <div class="card-head">
-          <h2 data-i18n="historyTitle">Uploaded Videos</h2>
-          <span class="pill" id="historyBadge">0</span>
-        </div>
-        <div class="table-wrap" id="historyWrap"></div>
-      </div>
-    </section>
+        <!-- Videos List -->
+        <div class="table-wrap" id="videosTableWrap"></div>
+      </section>
+    </main>
   </div>
 
-  <!-- Sign In Modal -->
-  <div class="modal-bg hidden" id="authModal">
+  <!-- =========================================================
+       SETUP MODAL: Google OAuth Client ID + Auto-Detected Secrets
+       ========================================================= -->
+  <div class="modal-bg hidden" id="settingsModal">
     <div class="modal glass">
       <div class="modal-head">
-        <h3>Sign In with GitHub</h3>
-        <button class="btn-close" data-close="authModal">✕</button>
+        <h3 data-i18n="setupTitle">Auto-Config &amp; Secrets Status</h3>
+        <button class="icon-close" data-close="settingsModal">✕</button>
       </div>
       <div class="modal-body">
-        <p class="muted sm">Fine-grained token stored only in your browser (<code>Contents: R/W</code>, <code>Actions: R/W</code>, <code>Secrets: Read</code>).</p>
-        <label>Personal Access Token</label>
-        <input id="ghTokenInput" type="password" placeholder="github_pat_... or ghp_..." autocomplete="off" />
+        <div class="field">
+          <label for="googleClientIdInput">Google OAuth Client ID (for Gmail Sign-In)</label>
+          <input
+            id="googleClientIdInput"
+            type="text"
+            placeholder="1234567890-xxxx.apps.googleusercontent.com"
+          />
+          <span class="field-hint">
+            Public Client ID only (never enter Client Secret here). Used when clicking <strong>+ Add New Channel</strong>.
+          </span>
+        </div>
+
+        <div class="subhead">Detected GitHub Secrets</div>
+        <div class="secrets-compact" id="secretsCompact"></div>
+        <a
+          class="btn btn-ghost btn-sm btn-full"
+          href="https://github.com/RamX571/youtube-automation/settings/secrets/actions"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Manage Secrets on GitHub ↗
+        </a>
       </div>
       <div class="modal-foot">
-        <button class="btn btn-ghost" data-close="authModal">Cancel</button>
-        <button class="btn btn-primary" id="saveAuthBtn">Sign In</button>
+        <button class="btn btn-ghost" data-close="settingsModal">Close</button>
+        <button class="btn btn-primary" id="saveSettingsBtn">Save Client ID</button>
       </div>
     </div>
   </div>
 
-  <!-- Add Secret Helper Modal -->
-  <div class="modal-bg hidden" id="secretModal">
+  <!-- Quick Client ID prompt when user clicks + Add New Channel before setting it -->
+  <div class="modal-bg hidden" id="oauthPromptModal">
     <div class="modal glass">
       <div class="modal-head">
-        <h3>Add GitHub Secret</h3>
-        <button class="btn-close" data-close="secretModal">✕</button>
+        <h3>Connect Gmail / YouTube</h3>
+        <button class="icon-close" data-close="oauthPromptModal">✕</button>
       </div>
       <div class="modal-body">
-        <p class="muted sm">Select a secret name, copy it, and paste the value directly on GitHub's encrypted Secrets page.</p>
-        <label>Secret Name</label>
-        <select id="secretSlotSelect">
-          <option value="YT_CLIENT_ID">YT_CLIENT_ID (OAuth Client ID)</option>
-          <option value="YT_CLIENT_SECRET">YT_CLIENT_SECRET (OAuth Client Secret)</option>
-          <option value="YT_REFRESH_TOKEN">YT_REFRESH_TOKEN (Channel 1 Token)</option>
-          <option value="GDRIVE_FOLDER_ID">GDRIVE_FOLDER_ID (Pending Folder)</option>
-          <option value="GDRIVE_POSTED_FOLDER_ID">GDRIVE_POSTED_FOLDER_ID (Posted Folder)</option>
-          <option value="YT_REFRESH_TOKEN_2">YT_REFRESH_TOKEN_2 (Channel 2 Token)</option>
-          <option value="GDRIVE_FOLDER_ID_2">GDRIVE_FOLDER_ID_2 (Channel 2 Drive)</option>
-          <option value="YT_REFRESH_TOKEN_3">YT_REFRESH_TOKEN_3 (Channel 3 Token)</option>
-          <option value="GDRIVE_FOLDER_ID_3">GDRIVE_FOLDER_ID_3 (Channel 3 Drive)</option>
-          <option value="YT_REFRESH_TOKEN_4">YT_REFRESH_TOKEN_4 (Channel 4 Token)</option>
-          <option value="YT_REFRESH_TOKEN_5">YT_REFRESH_TOKEN_5 (Channel 5 Token)</option>
-        </select>
-
-        <div class="cmd-box glass-soft">
-          <code id="secretCmd">gh secret set YT_CLIENT_ID -R RamX571/youtube-automation</code>
-          <button class="btn btn-ghost btn-sm" id="copySecretCmdBtn">Copy</button>
+        <p class="muted sm">
+          Enter your Google OAuth <strong>Client ID</strong> once (saved in your browser). Next, the Google Gmail account picker will open so you can connect any YouTube channel directly.
+        </p>
+        <div class="field">
+          <label for="promptClientIdInput">Google OAuth Client ID</label>
+          <input
+            id="promptClientIdInput"
+            type="text"
+            placeholder="1234567890-xxxx.apps.googleusercontent.com"
+          />
         </div>
       </div>
       <div class="modal-foot">
-        <button class="btn btn-ghost" id="copySecretNameBtn">Copy Name</button>
-        <a class="btn btn-primary" href="https://github.com/RamX571/youtube-automation/settings/secrets/actions/new" target="_blank" rel="noopener noreferrer">Open GitHub Secrets ↗</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- Add / Edit Channel Modal -->
-  <div class="modal-bg hidden" id="wsModal">
-    <div class="modal glass">
-      <div class="modal-head">
-        <h3 id="wsModalTitle">Add Channel</h3>
-        <button class="btn-close" data-close="wsModal">✕</button>
-      </div>
-      <form id="wsForm">
-        <div class="modal-body">
-          <input type="hidden" id="wsIdInput" />
-          <label>Workspace Name *</label>
-          <input id="wsNameInput" type="text" required placeholder="e.g. Tech Shorts Channel" />
-          <label>YouTube Channel Name *</label>
-          <input id="ytChannelNameInput" type="text" required placeholder="e.g. Ram Tech" />
-          <div class="two-col">
-            <div>
-              <label>Handle</label>
-              <input id="ytHandleInput" type="text" placeholder="@ramtech" />
-            </div>
-            <div>
-              <label>Privacy</label>
-              <select id="ytPrivacyInput">
-                <option value="private">private</option>
-                <option value="unlisted">unlisted</option>
-                <option value="public">public</option>
-              </select>
-            </div>
-          </div>
-          <div class="two-col">
-            <div>
-              <label>Token Secret Key</label>
-              <input id="ytRefreshSecretInput" type="text" value="YT_REFRESH_TOKEN" />
-            </div>
-            <div>
-              <label>Daily Limit (0 = ∞)</label>
-              <input id="schedLimitInput" type="number" min="0" value="0" />
-            </div>
-          </div>
-          <label>Drive Pending Secret Key</label>
-          <input id="drivePendingSecretInput" type="text" value="GDRIVE_FOLDER_ID" />
-        </div>
-        <div class="modal-foot">
-          <button type="button" class="btn btn-ghost" data-close="wsModal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Channel</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Run Upload Modal -->
-  <div class="modal-bg hidden" id="runModal">
-    <div class="modal glass">
-      <div class="modal-head">
-        <h3>Run YouTube Upload</h3>
-        <button class="btn-close" data-close="runModal">✕</button>
-      </div>
-      <div class="modal-body">
-        <label>Channel Workspace</label>
-        <select id="runWsSelect"></select>
-        <label>Source</label>
-        <select id="runSourceSelect">
-          <option value="drive">drive (Google Drive)</option>
-          <option value="auto">auto</option>
-          <option value="local">local</option>
-          <option value="url">url (Direct Link)</option>
-        </select>
-        <div id="runUrlWrap" class="hidden">
-          <label>Video URL</label>
-          <input id="runVideoUrlInput" type="url" placeholder="https://example.com/video.mp4" />
-        </div>
-        <label class="check-row"><input id="runUnlimitedCheck" type="checkbox" checked /> ∞ Unlimited batch upload</label>
-        <label class="check-row"><input id="runDryRunCheck" type="checkbox" checked /> Dry run (safe test only)</label>
-      </div>
-      <div class="modal-foot">
-        <button class="btn btn-ghost" data-close="runModal">Cancel</button>
-        <button class="btn btn-primary" id="confirmRunBtn">Run Now</button>
+        <button class="btn btn-ghost" data-close="oauthPromptModal">Cancel</button>
+        <button class="btn btn-primary" id="continueGoogleSignInBtn">Continue with Gmail →</button>
       </div>
     </div>
   </div>
