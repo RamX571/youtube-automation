@@ -8,25 +8,37 @@ from typing import Any
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 
 
-def get_oauth_credentials(env: dict[str, str] | None = None) -> Any:
+def get_oauth_credentials(
+    env: dict[str, str] | None = None,
+    *,
+    client_id_key: str = "YT_CLIENT_ID",
+    client_secret_key: str = "YT_CLIENT_SECRET",
+    refresh_token_key: str = "YT_REFRESH_TOKEN",
+) -> Any:
     """Build and refresh OAuth2 Credentials from environment variables.
 
+    Supports multi-channel workspaces via custom secret key names with safe
+    fallback to default YT_CLIENT_ID / YT_CLIENT_SECRET / YT_REFRESH_TOKEN.
     Never prints or embeds credential values in raised exceptions.
     """
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     environ = os.environ if env is None else env
-    client_id = str(environ.get("YT_CLIENT_ID") or "").strip()
-    client_secret = str(environ.get("YT_CLIENT_SECRET") or "").strip()
-    refresh_token = str(environ.get("YT_REFRESH_TOKEN") or "").strip()
+    client_id = str(environ.get(client_id_key) or environ.get("YT_CLIENT_ID") or "").strip()
+    client_secret = str(
+        environ.get(client_secret_key) or environ.get("YT_CLIENT_SECRET") or ""
+    ).strip()
+    refresh_token = str(
+        environ.get(refresh_token_key) or environ.get("YT_REFRESH_TOKEN") or ""
+    ).strip()
 
     missing = [
         name
         for name, val in (
-            ("YT_CLIENT_ID", client_id),
-            ("YT_CLIENT_SECRET", client_secret),
-            ("YT_REFRESH_TOKEN", refresh_token),
+            (client_id_key, client_id),
+            (client_secret_key, client_secret),
+            (refresh_token_key, refresh_token),
         )
         if not val
     ]

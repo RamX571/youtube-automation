@@ -7,6 +7,11 @@ on:
     - cron: "30 4 * * *"
   workflow_dispatch:
     inputs:
+      workspace_id:
+        description: "Workspace ID from config/workspaces.json (empty = active workspace)"
+        required: false
+        default: ""
+        type: string
       source:
         description: "Video source (auto, drive, local, url)"
         required: false
@@ -37,6 +42,11 @@ on:
           - private
           - unlisted
           - public
+      unlimited:
+        description: "Unlimited batch mode (upload all pending videos, ignores daily cap)"
+        required: false
+        default: false
+        type: boolean
       dry_run:
         description: "Dry run (validate without uploading)"
         required: false
@@ -58,10 +68,10 @@ concurrency:
 jobs:
   upload-daily-video:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
-      - name: Checkout private repository
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Python 3.12
@@ -73,18 +83,32 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run daily YouTube upload
+      - name: Run YouTube upload automation
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_REFRESH_TOKEN_2: ${{ secrets.YT_REFRESH_TOKEN_2 }}
+          YT_REFRESH_TOKEN_3: ${{ secrets.YT_REFRESH_TOKEN_3 }}
+          YT_REFRESH_TOKEN_4: ${{ secrets.YT_REFRESH_TOKEN_4 }}
+          YT_REFRESH_TOKEN_5: ${{ secrets.YT_REFRESH_TOKEN_5 }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
           GDRIVE_POSTED_FOLDER_ID: ${{ secrets.GDRIVE_POSTED_FOLDER_ID }}
+          GDRIVE_FOLDER_ID_2: ${{ secrets.GDRIVE_FOLDER_ID_2 }}
+          GDRIVE_POSTED_FOLDER_ID_2: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_2 }}
+          GDRIVE_FOLDER_ID_3: ${{ secrets.GDRIVE_FOLDER_ID_3 }}
+          GDRIVE_POSTED_FOLDER_ID_3: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_3 }}
+          GDRIVE_FOLDER_ID_4: ${{ secrets.GDRIVE_FOLDER_ID_4 }}
+          GDRIVE_POSTED_FOLDER_ID_4: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_4 }}
+          GDRIVE_FOLDER_ID_5: ${{ secrets.GDRIVE_FOLDER_ID_5 }}
+          GDRIVE_POSTED_FOLDER_ID_5: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_5 }}
           YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS }}
           YT_CATEGORY_ID: ${{ vars.YT_CATEGORY_ID }}
-          DAILY_LIMIT: ${{ vars.DAILY_LIMIT || '0' }}
+          DAILY_LIMIT: ${{ inputs.unlimited == true && '0' || vars.DAILY_LIMIT || '0' }}
+          MAX_UPLOADS_PER_RUN: ${{ inputs.unlimited == true && '0' || '0' }}
           TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Kolkata' }}
           SOURCE_MODE: ${{ inputs.source || vars.SOURCE_MODE || 'auto' }}
+          WORKSPACE_ID: ${{ inputs.workspace_id }}
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
           INPUT_TITLE: ${{ inputs.title }}
           INPUT_PRIVACY_STATUS: ${{ inputs.privacy_status }}
@@ -92,6 +116,9 @@ jobs:
           INPUT_FORCE: ${{ inputs.force }}
         run: |
           args=()
+          if [ -n "$WORKSPACE_ID" ]; then
+            args+=(--workspace "$WORKSPACE_ID")
+          fi
           if [ -n "$INPUT_VIDEO_URL" ]; then
             args+=(--video-url "$INPUT_VIDEO_URL")
           fi

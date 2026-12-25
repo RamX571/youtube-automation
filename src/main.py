@@ -119,21 +119,24 @@ def _process_single_upload(
         title=metadata.title,
         privacy_status=metadata.privacy_status,
         publish_at=metadata.publish_at,
+        workspace_id=settings.workspace_id,
+        channel_name=settings.channel_name or None,
     )
     state.save()
     return True, video_id
 
 
 def run(args: argparse.Namespace) -> int:
-    settings = load_settings()
+    settings = load_settings(workspace_id=args.workspace)
     state = UploadState.load(settings.state_path)
     max_uploads = args.max_uploads if args.max_uploads is not None else settings.max_uploads_per_run
     source_mode = settings.resolve_source_mode(override=args.source, video_url=args.video_url)
 
     today_count = state.uploads_on_date(settings.timezone)
-    limit_label = "unlimited" if settings.daily_limit == 0 else str(settings.daily_limit)
+    limit_label = "unlimited" if settings.is_unlimited_daily else str(settings.daily_limit)
     logger.info(
-        "Daily YouTube Automation | mode=%s | timezone=%s | uploaded_today=%d/%s | dry_run=%s",
+        "YouTube Automation | workspace=%s | mode=%s | timezone=%s | uploaded_today=%d/%s | dry_run=%s",
+        settings.workspace_id,
         source_mode,
         settings.timezone,
         today_count,
@@ -141,7 +144,7 @@ def run(args: argparse.Namespace) -> int:
         args.dry_run,
     )
 
-    if not args.force and settings.daily_limit > 0 and today_count >= settings.daily_limit:
+    if not args.force and not settings.is_unlimited_daily and today_count >= settings.daily_limit:
         logger.info(
             "Daily limit (%d) already reached for %s. Nothing to upload today.",
             settings.daily_limit,
@@ -149,26 +152,30 @@ def run(args: argparse.Namespace) -> int:
         )
         return 0
 
-    if args.force or settings.daily_limit == 0:
+    if args.force or settings.is_unlimited_daily:
         remaining_today = None
     else:
         remaining_today = max(0, settings.daily_limit - today_count)
 
-    run_cap = None if max_uploads == 0 else max(1, max_uploads)
-    if remaining_today is None and run_cap is None:
-        budget = 10_000
+    per_run_cap = None if max_uploads == 0 else max_uploads
+    if remaining_today is None and per_run_cap is None:
+        budget: int | None = None  # Completely unlimited batch upload
     elif remaining_today is None:
-        budget = run_cap
-    elif run_cap is None:
-        budget = max(1, remaining_today)
+        budget = per_run_cap
+    elif per_run_cap is None:
+        budget = remaining_today
     else:
-        budget = min(run_cap, max(1, remaining_today))
+        budget = min(per_run_cap, remaining_today)
 
     youtube_service = None
     drive_service = None
 
     if not args.dry_run or source_mode == "drive":
-        creds = get_oauth_credentials()
+        creds = get_oauth_credentials(
+            client_id_key=settings.client_id_secret,
+            client_secret_key=settings.client_secret_secret,
+            refresh_token_key=settings.refresh_token_secret,
+        )
         if not args.dry_run:
             youtube_service = build_youtube_client(creds)
         if source_mode == "drive":
@@ -207,7 +214,7 @@ def run(args: argparse.Namespace) -> int:
             return 0
 
         for item in pending:
-            if uploaded_count >= budget:
+            if budget is not None and uploaded_count >= budget:
                 break
             with tempfile.TemporaryDirectory(prefix="yt-drive-") as tmp:
                 tmp_dir = Path(tmp)
@@ -271,7 +278,7 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     for item in pending_local:
-        if uploaded_count >= budget:
+        if budget is not None and uploaded_count >= budget:
             break
         did_upload, _ = _process_single_upload(
             youtube_service=youtube_service,
@@ -298,7 +305,12 @@ def run(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Automated daily YouTube video uploader")
+    parser = argparse.ArgumentParser(description="Automated multi-channel YouTube video uploader")
+    parser.add_argument(
+        "--workspace",
+        default=None,
+        help="Optional workspace ID from config/workspaces.json",
+    )
     parser.add_argument("--source", choices=["auto", "drive", "local", "url"], default=None)
     parser.add_argument("--video-url", default=None, help="Direct http/https video URL to upload")
     parser.add_argument("--title", default=None, help="Optional title override")

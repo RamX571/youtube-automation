@@ -38,11 +38,11 @@ def _parse_bool(value: Any, default: bool = False) -> bool:
 
 @dataclass
 class Settings:
-    """Resolved runtime configuration combining settings.json and env vars."""
+    """Resolved runtime configuration combining settings.json, workspaces.json, and env vars."""
 
     timezone: str = "Asia/Kolkata"
-    daily_limit: int = 1
-    max_uploads_per_run: int = 1
+    daily_limit: int = 0
+    max_uploads_per_run: int = 0
     source_mode: str = "auto"
     default_privacy_status: str = "private"
     default_category_id: str = "22"
@@ -58,6 +58,15 @@ class Settings:
     gdrive_folder_id: str = ""
     gdrive_posted_folder_id: str = ""
 
+    # Multi-workspace / multi-channel support
+    workspace_id: str = "ws-default"
+    channel_name: str = ""
+    client_id_secret: str = "YT_CLIENT_ID"
+    client_secret_secret: str = "YT_CLIENT_SECRET"
+    refresh_token_secret: str = "YT_REFRESH_TOKEN"
+    gdrive_folder_secret: str = "GDRIVE_FOLDER_ID"
+    gdrive_posted_folder_secret: str = "GDRIVE_POSTED_FOLDER_ID"
+
     repo_root: Path = field(default_factory=lambda: Path.cwd())
 
     @property
@@ -72,6 +81,10 @@ class Settings:
     def queue_posted_dir(self) -> Path:
         return self.repo_root / "queue" / "posted"
 
+    @property
+    def is_unlimited_daily(self) -> bool:
+        return self.daily_limit == 0
+
     def resolve_source_mode(self, override: str | None = None, video_url: str | None = None) -> str:
         if video_url:
             return "url"
@@ -83,12 +96,36 @@ class Settings:
         return mode
 
 
+def load_active_workspace(
+    repo_root: Path,
+    workspace_id: str | None = None,
+) -> dict[str, Any] | None:
+    """Load the selected or active workspace entry from config/workspaces.json if present."""
+    ws_file = repo_root / "config" / "workspaces.json"
+    if not ws_file.exists():
+        return None
+    try:
+        data = json.loads(ws_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return None
+    workspaces = data.get("workspaces") or []
+    if not isinstance(workspaces, list) or not workspaces:
+        return None
+    target_id = (workspace_id or "").strip() or str(data.get("activeWorkspaceId") or "").strip()
+    if target_id:
+        for ws in workspaces:
+            if isinstance(ws, dict) and ws.get("id") == target_id:
+                return ws
+    return workspaces[0] if isinstance(workspaces[0], dict) else None
+
+
 def load_settings(
     config_path: Path | None = None,
     repo_root: Path | None = None,
     env: dict[str, str] | None = None,
+    workspace_id: str | None = None,
 ) -> Settings:
-    """Load settings from JSON config file and apply environment variable overrides."""
+    """Load settings from JSON config file, active workspace, and environment variable overrides."""
     environ = os.environ if env is None else env
     root = repo_root or Path(__file__).resolve().parent.parent
     cfg_file = config_path or (root / "config" / "settings.json")
@@ -97,8 +134,16 @@ def load_settings(
     if cfg_file.exists():
         raw = json.loads(cfg_file.read_text(encoding="utf-8"))
 
+    ws = load_active_workspace(root, workspace_id or environ.get("WORKSPACE_ID"))
+    ws_yt = (ws or {}).get("youtube") or {}
+    ws_drive = (ws or {}).get("drive") or {}
+    ws_sched = (ws or {}).get("schedule") or {}
+
     privacy = str(
-        environ.get("YT_PRIVACY_STATUS") or raw.get("default_privacy_status") or "private"
+        environ.get("YT_PRIVACY_STATUS")
+        or ws_yt.get("privacyStatus")
+        or raw.get("default_privacy_status")
+        or "private"
     ).strip().lower()
     if privacy not in ALLOWED_PRIVACY:
         raise ValueError(
@@ -106,7 +151,10 @@ def load_settings(
         )
 
     source_mode = str(
-        environ.get("SOURCE_MODE") or raw.get("source_mode") or "auto"
+        environ.get("SOURCE_MODE")
+        or ws_sched.get("sourceMode")
+        or raw.get("source_mode")
+        or "auto"
     ).strip().lower()
     if source_mode not in ALLOWED_SOURCES:
         raise ValueError(
@@ -125,18 +173,53 @@ def load_settings(
     default_tags_raw = raw.get("default_tags") or []
     default_tags = [str(tag).strip() for tag in default_tags_raw if str(tag).strip()]
 
+    client_id_secret = str(ws_yt.get("clientIdSecret") or "YT_CLIENT_ID").strip()
+    client_secret_secret = str(ws_yt.get("clientSecretSecret") or "YT_CLIENT_SECRET").strip()
+    refresh_token_secret = str(ws_yt.get("refreshTokenSecret") or "YT_REFRESH_TOKEN").strip()
+    gdrive_folder_secret = str(ws_drive.get("pendingFolderSecret") or "GDRIVE_FOLDER_ID").strip()
+    gdrive_posted_folder_secret = str(
+        ws_drive.get("postedFolderSecret") or "GDRIVE_POSTED_FOLDER_ID"
+    ).strip()
+
+    gdrive_folder_id = str(
+        environ.get(gdrive_folder_secret)
+        or ws_drive.get("pendingFolderId")
+        or environ.get("GDRIVE_FOLDER_ID")
+        or ""
+    ).strip()
+    gdrive_posted_folder_id = str(
+        environ.get(gdrive_posted_folder_secret)
+        or ws_drive.get("postedFolderId")
+        or environ.get("GDRIVE_POSTED_FOLDER_ID")
+        or ""
+    ).strip()
+
+    raw_daily_default = ws_sched.get("dailyLimit")
+    if raw_daily_default is None:
+        raw_daily_default = raw.get("daily_limit", 0)
+
     return Settings(
-        timezone=str(environ.get("TIMEZONE") or raw.get("timezone") or "Asia/Kolkata").strip(),
-        daily_limit=_parse_int(environ.get("DAILY_LIMIT"), int(raw.get("daily_limit", 0)), 0),
+        timezone=str(
+            environ.get("TIMEZONE")
+            or ws_sched.get("timezone")
+            or raw.get("timezone")
+            or "Asia/Kolkata"
+        ).strip(),
+        daily_limit=_parse_int(environ.get("DAILY_LIMIT"), int(raw_daily_default), 0),
         max_uploads_per_run=_parse_int(
             environ.get("MAX_UPLOADS_PER_RUN"), int(raw.get("max_uploads_per_run", 0)), 0
         ),
         source_mode=source_mode,
         default_privacy_status=privacy,
         default_category_id=str(
-            environ.get("YT_CATEGORY_ID") or raw.get("default_category_id") or "22"
+            environ.get("YT_CATEGORY_ID")
+            or ws_yt.get("categoryId")
+            or raw.get("default_category_id")
+            or "22"
         ).strip(),
-        default_language=str(raw.get("default_language") or "hi").strip(),
+        default_language=str(
+            ws_yt.get("defaultLanguage") or raw.get("default_language") or "hi"
+        ).strip(),
         default_made_for_kids=_parse_bool(raw.get("default_made_for_kids"), False),
         default_contains_synthetic_media=contains_synthetic,
         default_tags=default_tags,
@@ -146,7 +229,14 @@ def load_settings(
             None, int(raw.get("wait_for_processing_seconds", 90)), 0
         ),
         move_local_posted_files=_parse_bool(raw.get("move_local_posted_files"), True),
-        gdrive_folder_id=str(environ.get("GDRIVE_FOLDER_ID") or "").strip(),
-        gdrive_posted_folder_id=str(environ.get("GDRIVE_POSTED_FOLDER_ID") or "").strip(),
+        gdrive_folder_id=gdrive_folder_id,
+        gdrive_posted_folder_id=gdrive_posted_folder_id,
+        workspace_id=str((ws or {}).get("id") or "ws-default"),
+        channel_name=str(ws_yt.get("channelName") or ""),
+        client_id_secret=client_id_secret,
+        client_secret_secret=client_secret_secret,
+        refresh_token_secret=refresh_token_secret,
+        gdrive_folder_secret=gdrive_folder_secret,
+        gdrive_posted_folder_secret=gdrive_posted_folder_secret,
         repo_root=root,
     )

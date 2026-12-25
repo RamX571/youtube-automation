@@ -103,10 +103,12 @@ class UploadState:
         title: str,
         privacy_status: str,
         publish_at: str | None = None,
+        workspace_id: str | None = None,
+        channel_name: str | None = None,
         now_utc: datetime | None = None,
     ) -> dict[str, Any]:
         ts = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        entry = {
+        entry: dict[str, Any] = {
             "source": source,
             "source_id": source_id,
             "filename": filename,
@@ -118,5 +120,9 @@ class UploadState:
             "publish_at": publish_at,
             "uploaded_at_utc": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
+        if workspace_id:
+            entry["workspace_id"] = workspace_id
+        if channel_name:
+            entry["channel_name"] = channel_name
         self.uploads.append(entry)
         return entry

@@ -12,10 +12,10 @@
       "id": "ws-default",
       "name": "Main Hindi Channel",
       "description": "Primary automated daily YouTube Shorts & video workspace",
-      "status": "needs_secrets",
+      "status": "active",
       "active": true,
       "youtube": {
-        "channelName": "Primary Channel (connect OAuth)",
+        "channelName": "Main Channel (OAuth Ready)",
         "channelHandle": "@yourchannel",
         "channelId": "",
         "categoryId": "22",
@@ -41,7 +41,7 @@
         "sourceMode": "drive"
       },
       "connectedVia": "GitHub Actions OAuth 2.0",
-      "notes": "Add YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, GDRIVE_FOLDER_ID, and GDRIVE_POSTED_FOLDER_ID in GitHub Actions Secrets."
+      "notes": "All 5 primary GitHub Secrets (YT_CLIENT_ID, YT_CLIENT_SECRET, YT_REFRESH_TOKEN, GDRIVE_FOLDER_ID, GDRIVE_POSTED_FOLDER_ID) are configured."
     }
   ]
 }

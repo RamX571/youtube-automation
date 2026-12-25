@@ -95,6 +95,46 @@ class TestStateAndConfig(unittest.TestCase):
             self.assertEqual(settings.default_privacy_status, "public")
             self.assertEqual(settings.resolve_source_mode(), "drive")
 
+    def test_unlimited_and_multi_workspace_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            cfg_dir.mkdir()
+            (cfg_dir / "settings.json").write_text(
+                json.dumps({"daily_limit": 0, "max_uploads_per_run": 0}),
+                encoding="utf-8",
+            )
+            (cfg_dir / "workspaces.json").write_text(
+                json.dumps({
+                    "activeWorkspaceId": "ws-2",
+                    "workspaces": [
+                        {"id": "ws-1", "youtube": {"channelName": "One", "refreshTokenSecret": "YT_REFRESH_TOKEN"}},
+                        {
+                            "id": "ws-2",
+                            "youtube": {
+                                "channelName": "Second Channel",
+                                "privacyStatus": "unlisted",
+                                "refreshTokenSecret": "YT_REFRESH_TOKEN_2",
+                            },
+                            "drive": {"pendingFolderSecret": "GDRIVE_FOLDER_ID_2"},
+                            "schedule": {"dailyLimit": 0, "sourceMode": "drive"},
+                        },
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            settings = load_settings(
+                repo_root=root,
+                env={"GDRIVE_FOLDER_ID_2": "drive-folder-two"},
+            )
+            self.assertEqual(settings.workspace_id, "ws-2")
+            self.assertEqual(settings.channel_name, "Second Channel")
+            self.assertEqual(settings.default_privacy_status, "unlisted")
+            self.assertEqual(settings.refresh_token_secret, "YT_REFRESH_TOKEN_2")
+            self.assertEqual(settings.gdrive_folder_id, "drive-folder-two")
+            self.assertTrue(settings.is_unlimited_daily)
+            self.assertEqual(settings.max_uploads_per_run, 0)
+
     def test_state_persists_and_counts_daily_uploads_in_ist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "uploaded.json"
