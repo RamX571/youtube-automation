@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "activeChannelId": "ch-1",
+  "channels": [
+    {
+      "id": "ch-1",
+      "name": "Main Channel (OAuth Ready)",
+      "handle": "@yourchannel",
+      "avatar": "",
+      "subs": null,
+      "videos": null,
+      "privacy": "private",
+      "refreshTokenSecret": "YT_REFRESH_TOKEN",
+      "connectedVia": "GitHub Secrets"
+    },
+    {
+      "id": "UCLIATNorMltsja2yGkeu-5A",
+      "name": "Que Doc",
+      "handle": "@quedoc-x7e",
+      "avatar": "https://yt3.ggpht.com/qBz89mmmfzSJ7lBAseG73GKxyIhyaiSfJDadHQS4a7kRNsPn17lP4vDK5gznDZOOpqaRMTdDOw=s88-c-k-c0x00ffffff-no-rj",
+      "subs": "253",
+      "videos": "4",
+      "privacy": "private",
+      "refreshTokenSecret": "YT_REFRESH_TOKEN_2",
+      "connectedVia": "Gmail OAuth",
+      "connectedAt": "2026-12-26T07:00:30.689Z"
+    }
+  ]
+}
