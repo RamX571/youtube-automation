@@ -100,7 +100,44 @@ def load_active_workspace(
     repo_root: Path,
     workspace_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """Load the selected or active workspace entry from config/workspaces.json if present."""
+    """Load active channel from config/channels.json or workspace from config/workspaces.json."""
+    target_id = (workspace_id or "").strip()
+
+    channels_file = repo_root / "config" / "channels.json"
+    if channels_file.exists():
+        try:
+            ch_data = json.loads(channels_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            ch_data = None
+        channels = ch_data.get("channels") if isinstance(ch_data, dict) else None
+        if isinstance(channels, list) and channels:
+            chosen_id = target_id or str(ch_data.get("activeChannelId") or "").strip()
+            selected = None
+            if chosen_id:
+                for ch in channels:
+                    if isinstance(ch, dict) and ch.get("id") == chosen_id:
+                        selected = ch
+                        break
+            if selected is None and isinstance(channels[0], dict):
+                selected = channels[0]
+            if selected is not None:
+                refresh_secret = str(selected.get("refreshTokenSecret") or "YT_REFRESH_TOKEN").strip()
+                suffix = refresh_secret.removeprefix("YT_REFRESH_TOKEN") if refresh_secret.startswith("YT_REFRESH_TOKEN") else ""
+                return {
+                    "id": str(selected.get("id") or "ch-default"),
+                    "youtube": {
+                        "channelName": str(selected.get("name") or ""),
+                        "channelId": str(selected.get("id") or ""),
+                        "privacyStatus": str(selected.get("privacy") or ""),
+                        "refreshTokenSecret": refresh_secret,
+                    },
+                    "drive": {
+                        "pendingFolderSecret": f"GDRIVE_FOLDER_ID{suffix}",
+                        "postedFolderSecret": f"GDRIVE_POSTED_FOLDER_ID{suffix}",
+                    },
+                    "schedule": {},
+                }
+
     ws_file = repo_root / "config" / "workspaces.json"
     if not ws_file.exists():
         return None
@@ -111,10 +148,10 @@ def load_active_workspace(
     workspaces = data.get("workspaces") or []
     if not isinstance(workspaces, list) or not workspaces:
         return None
-    target_id = (workspace_id or "").strip() or str(data.get("activeWorkspaceId") or "").strip()
-    if target_id:
+    ws_target_id = target_id or str(data.get("activeWorkspaceId") or "").strip()
+    if ws_target_id:
         for ws in workspaces:
-            if isinstance(ws, dict) and ws.get("id") == target_id:
+            if isinstance(ws, dict) and ws.get("id") == ws_target_id:
                 return ws
     return workspaces[0] if isinstance(workspaces[0], dict) else None
 

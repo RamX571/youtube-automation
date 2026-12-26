@@ -135,6 +135,42 @@ class TestStateAndConfig(unittest.TestCase):
             self.assertTrue(settings.is_unlimited_daily)
             self.assertEqual(settings.max_uploads_per_run, 0)
 
+    def test_channels_json_active_channel_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            cfg_dir.mkdir()
+            (cfg_dir / "settings.json").write_text(
+                json.dumps({"daily_limit": 0, "source_mode": "drive"}),
+                encoding="utf-8",
+            )
+            (cfg_dir / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_CH_TWO",
+                    "channels": [
+                        {"id": "UC_CH_ONE", "name": "Primary", "refreshTokenSecret": "YT_REFRESH_TOKEN"},
+                        {
+                            "id": "UC_CH_TWO",
+                            "name": "Second Live",
+                            "privacy": "public",
+                            "refreshTokenSecret": "YT_REFRESH_TOKEN_2",
+                        },
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            settings = load_settings(
+                repo_root=root,
+                env={"GDRIVE_FOLDER_ID_2": "folder-slot-2"},
+            )
+            self.assertEqual(settings.workspace_id, "UC_CH_TWO")
+            self.assertEqual(settings.channel_name, "Second Live")
+            self.assertEqual(settings.default_privacy_status, "public")
+            self.assertEqual(settings.refresh_token_secret, "YT_REFRESH_TOKEN_2")
+            self.assertEqual(settings.gdrive_folder_secret, "GDRIVE_FOLDER_ID_2")
+            self.assertEqual(settings.gdrive_folder_id, "folder-slot-2")
+
     def test_state_persists_and_counts_daily_uploads_in_ist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "uploaded.json"

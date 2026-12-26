@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "docs/**"
+      - "config/channels.json"
       - "config/workspaces.json"
       - "config/settings.json"
       - "state/uploaded.json"
@@ -32,6 +33,9 @@ jobs:
         run: |
           mkdir -p _site/data
           cp -r docs/* _site/
+          if [ -f config/channels.json ]; then
+            cp config/channels.json _site/data/channels.json
+          fi
           cp config/workspaces.json _site/data/workspaces.json
           cp config/settings.json _site/data/settings.json
           cp state/uploaded.json _site/data/uploaded.json

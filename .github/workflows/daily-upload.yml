@@ -105,7 +105,7 @@ jobs:
           YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS }}
           YT_CATEGORY_ID: ${{ vars.YT_CATEGORY_ID }}
           DAILY_LIMIT: ${{ inputs.unlimited == true && '0' || vars.DAILY_LIMIT || '0' }}
-          MAX_UPLOADS_PER_RUN: ${{ inputs.unlimited == true && '0' || '0' }}
+          MAX_UPLOADS_PER_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.unlimited == false && '1' || '0' }}
           TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Kolkata' }}
           SOURCE_MODE: ${{ inputs.source || vars.SOURCE_MODE || 'auto' }}
           WORKSPACE_ID: ${{ inputs.workspace_id }}

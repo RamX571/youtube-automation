@@ -25,12 +25,16 @@ def get_oauth_credentials(
     from google.oauth2.credentials import Credentials
 
     environ = os.environ if env is None else env
-    client_id = str(environ.get(client_id_key) or environ.get("YT_CLIENT_ID") or "").strip()
+    client_id = str(environ.get(client_id_key) or (environ.get("YT_CLIENT_ID") if client_id_key == "YT_CLIENT_ID" else "") or "").strip()
     client_secret = str(
-        environ.get(client_secret_key) or environ.get("YT_CLIENT_SECRET") or ""
+        environ.get(client_secret_key)
+        or (environ.get("YT_CLIENT_SECRET") if client_secret_key == "YT_CLIENT_SECRET" else "")
+        or ""
     ).strip()
     refresh_token = str(
-        environ.get(refresh_token_key) or environ.get("YT_REFRESH_TOKEN") or ""
+        environ.get(refresh_token_key)
+        or (environ.get("YT_REFRESH_TOKEN") if refresh_token_key == "YT_REFRESH_TOKEN" else "")
+        or ""
     ).strip()
 
     missing = [
