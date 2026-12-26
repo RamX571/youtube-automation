@@ -1032,12 +1032,12 @@
     // 1. Videos uploaded
     $("kpiUploaded").textContent = formatNumber(uploaded.length);
     $("kpiUploadedNote").textContent =
-      uploaded.length === 0 ? "No completed uploads yet" : "From state/uploaded.json";
+      uploaded.length === 0 ? "No completed uploads yet" : "Recorded in upload log";
 
     // 2. Videos scheduled
     $("kpiScheduled").textContent = formatNumber(scheduled.length);
     $("kpiScheduledNote").textContent =
-      scheduled.length === 0 ? "No future publish_at videos" : "Scheduled in YouTube Studio";
+      scheduled.length === 0 ? "No future publish dates" : "Scheduled in YouTube Studio";
 
     // 3. Pending in queue (honest source reporting)
     const sourceMode = resolveSourceMode(
@@ -1047,10 +1047,10 @@
     const hasDriveSecret = state.secretNames ? state.secretNames.has("GDRIVE_FOLDER_ID") : true;
     if (sourceMode === "drive" || (sourceMode === "auto" && hasDriveSecret)) {
       $("kpiPending").textContent = "—";
-      $("kpiPendingNote").textContent = "Google Drive queue cannot be read without Drive OAuth";
+      $("kpiPendingNote").textContent = "Drive queue (needs Drive OAuth)";
     } else if (state.localQueueCount !== null) {
       $("kpiPending").textContent = formatNumber(state.localQueueCount);
-      $("kpiPendingNote").textContent = "Video files in queue/pending/";
+      $("kpiPendingNote").textContent = "Files in local pending queue";
     } else {
       $("kpiPending").textContent = "—";
       $("kpiPendingNote").textContent = state.localQueueError || "Queue unavailable";
@@ -1149,7 +1149,7 @@
           secretSet === true
             ? `<span class="badge badge-ok">Auto-upload ready</span>`
             : secretSet === false
-            ? `<button type="button" class="badge badge-warn" style="cursor:pointer;font-family:inherit" data-open-settings="1">Missing ${esc(secretName)}</button>`
+            ? `<button type="button" class="badge-btn" data-open-settings="1">Missing ${esc(secretName)}</button>`
             : `<span class="badge badge-neutral">Secret status unknown</span>`;
 
         const syncedText = ch.lastSyncedAt
@@ -1165,10 +1165,10 @@
         const vidsMissingTitle = ch.videos === null || ch.videos === undefined ? ` title="Reconnect to load video count"` : "";
 
         const refreshOrReconnectBtn = liveToken
-          ? `<button type="button" class="btn btn-secondary" data-refresh-ch="${esc(ch.id)}" ${isRefreshing ? "disabled" : ""}>${
+          ? `<button type="button" class="btn btn-secondary btn-span-full" data-refresh-ch="${esc(ch.id)}" ${isRefreshing ? "disabled" : ""}>${
               isRefreshing ? `<span class="spinner" aria-hidden="true"></span><span>Syncing</span>` : `${ICONS.refresh}<span>Refresh stats</span>`
             }</button>`
-          : `<button type="button" class="btn btn-secondary" data-reconnect-ch="${esc(ch.id)}">${ICONS.refresh}<span>Reconnect to refresh</span></button>`;
+          : `<button type="button" class="btn btn-secondary btn-span-full" data-reconnect-ch="${esc(ch.id)}">${ICONS.refresh}<span>Reconnect to refresh</span></button>`;
 
         return `
         <article class="glass-card channel-card ${isActive ? "is-active" : ""}">
@@ -1215,7 +1215,7 @@
                 : ""
             }
             ${!isActive ? `<button type="button" class="btn btn-secondary" data-set-active="${esc(ch.id)}">Set active</button>` : ""}
-            <button type="button" class="btn btn-danger" data-remove-ch="${esc(ch.id)}" data-ch-name="${esc(ch.name || "this channel")}" aria-label="Remove ${esc(ch.name || "channel")}">${ICONS.trash}<span>Remove</span></button>
+            <button type="button" class="btn btn-danger ${!isActive ? "btn-span-full" : ""}" data-remove-ch="${esc(ch.id)}" data-ch-name="${esc(ch.name || "this channel")}" aria-label="Remove ${esc(ch.name || "channel")}">${ICONS.trash}<span>Remove</span></button>
           </div>
         </article>`;
       })
