@@ -1,18 +1,7 @@
 {
   "version": 1,
-  "activeChannelId": "ch-1",
+  "activeChannelId": "UCLIATNorMltsja2yGkeu-5A",
   "channels": [
-    {
-      "id": "ch-1",
-      "name": "Main Channel (OAuth Ready)",
-      "handle": "@yourchannel",
-      "avatar": "",
-      "subs": null,
-      "videos": null,
-      "privacy": "private",
-      "refreshTokenSecret": "YT_REFRESH_TOKEN",
-      "connectedVia": "GitHub Secrets"
-    },
     {
       "id": "UCLIATNorMltsja2yGkeu-5A",
       "name": "Que Doc",
