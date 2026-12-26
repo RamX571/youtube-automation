@@ -26,7 +26,7 @@
         "refreshTokenSecret": "YT_REFRESH_TOKEN"
       },
       "drive": {
-        "accountEmail": "ramkumar97985416@gmail.com",
+        "accountEmail": "",
         "pendingFolderId": "",
         "postedFolderId": "",
         "pendingFolderSecret": "GDRIVE_FOLDER_ID",
