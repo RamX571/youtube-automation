@@ -97,6 +97,12 @@ def select_pending_drive_videos(
         visited.add(cur_folder_id)
 
         all_files = list_folder_files(drive_service, cur_folder_id)
+        logger.info(
+            "Drive scan | folder_id=%s | path=%r | items=%d",
+            cur_folder_id,
+            cur_path or "/",
+            len(all_files),
+        )
         json_by_stem: dict[str, dict[str, Any]] = {}
         thumb_by_stem: dict[str, dict[str, Any]] = {}
         default_thumb: dict[str, Any] | None = None

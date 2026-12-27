@@ -275,6 +275,11 @@ def run(args: argparse.Namespace) -> int:
         root_folder_id = (args.gdrive_folder_id or settings.gdrive_folder_id or "").strip()
         if not root_folder_id:
             raise RuntimeError("SOURCE_MODE=drive requires GDRIVE_FOLDER_ID (or --gdrive-folder-id) to be set.")
+        logger.info(
+            "Scanning Google Drive folder=%s (override=%s, recursive=True)",
+            root_folder_id,
+            bool(args.gdrive_folder_id),
+        )
         pending = select_pending_drive_videos(
             drive_service,
             root_folder_id,
@@ -283,7 +288,12 @@ def run(args: argparse.Namespace) -> int:
             exclude_folder_ids={settings.gdrive_posted_folder_id} if settings.gdrive_posted_folder_id else None,
         )
         if not pending:
-            logger.info("No pending videos found in Google Drive folder. Exiting cleanly.")
+            logger.info(
+                "No pending videos found in Google Drive folder %s. "
+                "If videos exist there, verify the folder is shared with the connected YouTube OAuth account "
+                "and the refresh token uses full 'https://www.googleapis.com/auth/drive' scope (not drive.file).",
+                root_folder_id,
+            )
             return 0
 
         for item in pending:
