@@ -27,6 +27,11 @@ on:
         required: false
         default: ""
         type: string
+      folder_id:
+        description: "Optional Google Drive folder ID override (scans subfolders recursively)"
+        required: false
+        default: ""
+        type: string
       title:
         description: "Optional title override"
         required: false
@@ -93,8 +98,8 @@ jobs:
       - name: Install FFmpeg
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
           fi
           ffmpeg -version | head -n 1
 
@@ -132,6 +137,7 @@ jobs:
           DRIVE_REPLACE_ORIGINAL: ${{ vars.DRIVE_REPLACE_ORIGINAL || 'true' }}
           WORKSPACE_ID: ${{ inputs.workspace_id }}
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
+          INPUT_FOLDER_ID: ${{ inputs.folder_id }}
           INPUT_TITLE: ${{ inputs.title }}
           INPUT_PRIVACY_STATUS: ${{ inputs.privacy_status }}
           INPUT_PUBLISH_AT: ${{ inputs.publish_at }}
@@ -144,6 +150,9 @@ jobs:
           fi
           if [ -n "$INPUT_VIDEO_URL" ]; then
             args+=(--video-url "$INPUT_VIDEO_URL")
+          fi
+          if [ -n "$INPUT_FOLDER_ID" ]; then
+            args+=(--gdrive-folder-id "$INPUT_FOLDER_ID")
           fi
           if [ -n "$INPUT_TITLE" ]; then
             args+=(--title "$INPUT_TITLE")

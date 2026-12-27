@@ -24,6 +24,9 @@ def _escape_drive_query_value(value: str) -> str:
     return value.replace("\\", "\\\\").replace("'", "\\'")
 
 
+SKIP_FOLDER_NAMES = {"posted", "01_guide", "guide", "notes", "assets"}
+
+
 @dataclass
 class DriveVideoItem:
     file_id: str
@@ -35,6 +38,8 @@ class DriveVideoItem:
     sidecar_json_name: str | None = None
     thumbnail_id: str | None = None
     thumbnail_name: str | None = None
+    parent_folder_id: str = ""
+    folder_path: str = ""
 
     @property
     def source_id(self) -> str:
@@ -74,56 +79,85 @@ def select_pending_drive_videos(
     drive_service: Any,
     folder_id: str,
     state: UploadState,
+    *,
+    recursive: bool = True,
+    exclude_folder_ids: set[str] | None = None,
+    max_depth: int = 4,
 ) -> list[DriveVideoItem]:
-    """Return unuploaded video items from Drive folder ordered oldest first."""
-    all_files = list_folder_files(drive_service, folder_id)
-
-    json_by_stem: dict[str, dict[str, Any]] = {}
-    thumb_by_stem: dict[str, dict[str, Any]] = {}
-    videos: list[dict[str, Any]] = []
-
-    for item in all_files:
-        name = str(item.get("name") or "")
-        mime = str(item.get("mimeType") or "")
-        ext = Path(name).suffix.lower()
-        stem = Path(name).stem.casefold()
-
-        if mime == "application/vnd.google-apps.folder":
-            continue
-        if ext == ".json":
-            json_by_stem[stem] = item
-        elif ext in THUMBNAIL_EXTENSIONS:
-            thumb_by_stem[stem] = item
-        elif mime.startswith("video/") or ext in VIDEO_EXTENSIONS:
-            videos.append(item)
-
+    """Return unuploaded video items from Drive folder (and export subfolders) ordered cleanly."""
+    excluded = {fid for fid in (exclude_folder_ids or set()) if fid}
+    visited: set[str] = set()
+    queue: list[tuple[str, str, int]] = [(folder_id, "", 0)]
     pending: list[DriveVideoItem] = []
-    for video in videos:
-        file_id = str(video["id"])
-        source_id = f"gdrive:{file_id}"
-        if state.has_source_id(source_id):
+
+    while queue:
+        cur_folder_id, cur_path, depth = queue.pop(0)
+        if cur_folder_id in visited or cur_folder_id in excluded:
             continue
+        visited.add(cur_folder_id)
 
-        name = str(video["name"])
-        stem = Path(name).stem.casefold()
-        sidecar = json_by_stem.get(stem)
-        thumb = thumb_by_stem.get(stem)
-        raw_size = video.get("size")
+        all_files = list_folder_files(drive_service, cur_folder_id)
+        json_by_stem: dict[str, dict[str, Any]] = {}
+        thumb_by_stem: dict[str, dict[str, Any]] = {}
+        default_thumb: dict[str, Any] | None = None
+        videos: list[dict[str, Any]] = []
 
-        pending.append(
-            DriveVideoItem(
-                file_id=file_id,
-                name=name,
-                mime_type=str(video.get("mimeType") or "video/mp4"),
-                created_time=str(video.get("createdTime") or ""),
-                size_bytes=int(raw_size) if raw_size is not None else None,
-                sidecar_json_id=str(sidecar["id"]) if sidecar else None,
-                sidecar_json_name=str(sidecar["name"]) if sidecar else None,
-                thumbnail_id=str(thumb["id"]) if thumb else None,
-                thumbnail_name=str(thumb["name"]) if thumb else None,
+        for item in all_files:
+            name = str(item.get("name") or "")
+            mime = str(item.get("mimeType") or "")
+            ext = Path(name).suffix.lower()
+            stem = Path(name).stem.casefold()
+
+            if mime == "application/vnd.google-apps.folder":
+                sub_id = str(item.get("id") or "")
+                if (
+                    recursive
+                    and depth < max_depth
+                    and sub_id
+                    and sub_id not in excluded
+                    and name.strip().casefold() not in SKIP_FOLDER_NAMES
+                ):
+                    sub_path = f"{cur_path}/{name}" if cur_path else name
+                    queue.append((sub_id, sub_path, depth + 1))
+                continue
+            if ext == ".json":
+                json_by_stem[stem] = item
+            elif ext in THUMBNAIL_EXTENSIONS:
+                thumb_by_stem[stem] = item
+                if stem == "thumbnail" and default_thumb is None:
+                    default_thumb = item
+            elif mime.startswith("video/") or ext in VIDEO_EXTENSIONS:
+                videos.append(item)
+
+        for video in videos:
+            file_id = str(video["id"])
+            source_id = f"gdrive:{file_id}"
+            if state.has_source_id(source_id):
+                continue
+
+            name = str(video["name"])
+            stem = Path(name).stem.casefold()
+            sidecar = json_by_stem.get(stem)
+            thumb = thumb_by_stem.get(stem) or default_thumb
+            raw_size = video.get("size")
+
+            pending.append(
+                DriveVideoItem(
+                    file_id=file_id,
+                    name=name,
+                    mime_type=str(video.get("mimeType") or "video/mp4"),
+                    created_time=str(video.get("createdTime") or ""),
+                    size_bytes=int(raw_size) if raw_size is not None else None,
+                    sidecar_json_id=str(sidecar["id"]) if sidecar else None,
+                    sidecar_json_name=str(sidecar["name"]) if sidecar else None,
+                    thumbnail_id=str(thumb["id"]) if thumb else None,
+                    thumbnail_name=str(thumb["name"]) if thumb else None,
+                    parent_folder_id=cur_folder_id,
+                    folder_path=cur_path,
+                )
             )
-        )
 
+    pending.sort(key=lambda item: (item.folder_path.casefold(), item.created_time, item.name.casefold()))
     return pending
 
 

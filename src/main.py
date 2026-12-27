@@ -272,9 +272,16 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     if source_mode == "drive":
-        if not settings.gdrive_folder_id:
-            raise RuntimeError("SOURCE_MODE=drive requires GDRIVE_FOLDER_ID to be set.")
-        pending = select_pending_drive_videos(drive_service, settings.gdrive_folder_id, state)
+        root_folder_id = (args.gdrive_folder_id or settings.gdrive_folder_id or "").strip()
+        if not root_folder_id:
+            raise RuntimeError("SOURCE_MODE=drive requires GDRIVE_FOLDER_ID (or --gdrive-folder-id) to be set.")
+        pending = select_pending_drive_videos(
+            drive_service,
+            root_folder_id,
+            state,
+            recursive=True,
+            exclude_folder_ids={settings.gdrive_posted_folder_id} if settings.gdrive_posted_folder_id else None,
+        )
         if not pending:
             logger.info("No pending videos found in Google Drive folder. Exiting cleanly.")
             return 0
@@ -282,6 +289,7 @@ def run(args: argparse.Namespace) -> int:
         for item in pending:
             if budget is not None and uploaded_count >= budget:
                 break
+            target_folder_id = item.parent_folder_id or root_folder_id
             with tempfile.TemporaryDirectory(prefix="yt-drive-") as tmp:
                 tmp_dir = Path(tmp)
                 video_path = download_drive_file(drive_service, item.file_id, tmp_dir / item.name)
@@ -339,7 +347,7 @@ def run(args: argparse.Namespace) -> int:
                         if res.upscaled and settings.drive_replace_original:
                             replaced = replace_drive_video_with_4k(
                                 drive_service,
-                                folder_id=settings.gdrive_folder_id,
+                                folder_id=target_folder_id,
                                 old_file_id=item.file_id,
                                 name=item.name,
                                 local_4k_path=res.output_path,
@@ -371,7 +379,9 @@ def run(args: argparse.Namespace) -> int:
                 )
                 if did_upload:
                     uploaded_count += 1
-                    if settings.gdrive_posted_folder_id:
+                    # Keep nested package folders (e.g. 02_Export/Video 01) intact in place;
+                    # only move files when using the flat root pending folder.
+                    if settings.gdrive_posted_folder_id and target_folder_id == root_folder_id:
                         for fid in (effective_file_id, item.sidecar_json_id, item.thumbnail_id):
                             if not fid:
                                 continue
@@ -379,7 +389,7 @@ def run(args: argparse.Namespace) -> int:
                                 move_drive_file(
                                     drive_service,
                                     fid,
-                                    settings.gdrive_folder_id,
+                                    target_folder_id,
                                     settings.gdrive_posted_folder_id,
                                 )
                             except Exception as exc:
@@ -457,6 +467,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional workspace ID from config/workspaces.json or channel ID from config/channels.json",
     )
     parser.add_argument("--source", choices=["auto", "drive", "local", "url"], default=None)
+    parser.add_argument(
+        "--gdrive-folder-id",
+        default=None,
+        help="Optional Google Drive folder ID override (scans subfolders recursively)",
+    )
     parser.add_argument("--video-url", default=None, help="Direct http/https video URL to upload")
     parser.add_argument("--title", default=None, help="Optional title override")
     parser.add_argument("--description", default=None, help="Optional description override")

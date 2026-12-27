@@ -246,6 +246,37 @@ class TestSources(unittest.TestCase):
         self.assertEqual(pending[0].sidecar_json_id, "3")
         self.assertEqual(pending[0].thumbnail_id, "4")
 
+    def test_drive_source_scans_subfolders_and_uses_thumbnail_fallback(self) -> None:
+        folder_map = {
+            "root": [
+                {"id": "guide", "name": "01_Guide", "mimeType": "application/vnd.google-apps.folder"},
+                {"id": "export", "name": "02_Export", "mimeType": "application/vnd.google-apps.folder"},
+            ],
+            "export": [
+                {"id": "v2dir", "name": "Video 02 - Second", "mimeType": "application/vnd.google-apps.folder"},
+                {"id": "v1dir", "name": "Video 01 - First", "mimeType": "application/vnd.google-apps.folder"},
+            ],
+            "v1dir": [
+                {"id": "vid1", "name": "first.mp4", "mimeType": "video/mp4", "createdTime": "2026-12-26T01:00:00Z"},
+                {"id": "json1", "name": "first.json", "mimeType": "application/json", "createdTime": "2026-12-26T01:01:00Z"},
+                {"id": "th1", "name": "thumbnail.png", "mimeType": "image/png", "createdTime": "2026-12-26T01:02:00Z"},
+            ],
+            "v2dir": [
+                {"id": "vid2", "name": "second.mp4", "mimeType": "video/mp4", "createdTime": "2026-12-26T00:00:00Z"},
+                {"id": "th2", "name": "thumbnail.jpg", "mimeType": "image/jpeg", "createdTime": "2026-12-26T00:01:00Z"},
+            ],
+        }
+        state = UploadState(Path("/tmp/unused.json"))
+        with patch("src.drive_source.list_folder_files", side_effect=lambda svc, fid: folder_map[fid]):
+            pending = select_pending_drive_videos(MagicMock(), "root", state, recursive=True)
+
+        self.assertEqual([p.file_id for p in pending], ["vid1", "vid2"])
+        self.assertEqual(pending[0].parent_folder_id, "v1dir")
+        self.assertEqual(pending[0].sidecar_json_id, "json1")
+        self.assertEqual(pending[0].thumbnail_id, "th1")
+        self.assertEqual(pending[1].parent_folder_id, "v2dir")
+        self.assertEqual(pending[1].thumbnail_id, "th2")
+
     def test_local_source_selects_and_moves(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             pending_dir = Path(tmp) / "pending"
