@@ -1,4 +1,4 @@
-"""CLI entry point for automated daily YouTube uploads."""
+"""CLI entry point for automated daily YouTube uploads with FFmpeg 4K upscaling."""
 
 from __future__ import annotations
 
@@ -16,12 +16,14 @@ from .config import VIDEO_EXTENSIONS, Settings, load_settings
 from .drive_source import (
     download_drive_file,
     move_drive_file,
+    replace_drive_video_with_4k,
     select_pending_drive_videos,
 )
 from .google_clients import build_drive_client, build_youtube_client, get_oauth_credentials
 from .local_source import move_local_item_to_posted, select_pending_local_videos
 from .metadata import build_video_metadata, load_sidecar_json
 from .state import UploadState, compute_sha256
+from .video_upscaler import compute_4k_dimensions, is_already_4k, probe_video, upscale_video_to_4k
 from .youtube_uploader import upload_thumbnail, upload_video_resumable
 
 logging.basicConfig(
@@ -64,8 +66,13 @@ def _process_single_upload(
     title_override: str | None,
     description_override: str | None,
     privacy_override: str | None,
+    publish_at_override: str | None,
     dry_run: bool,
     force: bool,
+    original_source_id: str | None = None,
+    upscaled_4k: bool = False,
+    source_resolution: str | None = None,
+    output_resolution: str | None = None,
 ) -> tuple[bool, str | None]:
     sha256_hex = compute_sha256(video_path)
     if not force and state.has_sha256(sha256_hex):
@@ -80,17 +87,19 @@ def _process_single_upload(
         title_override=title_override,
         description_override=description_override,
         privacy_override=privacy_override,
+        publish_at_override=publish_at_override,
     )
     for warning in metadata.warnings:
         logger.warning(warning)
 
     logger.info(
-        "Prepared upload | source=%s | file=%s | title=%r | privacy=%s | publishAt=%s | thumb=%s",
+        "Prepared upload | source=%s | file=%s | title=%r | privacy=%s | publishAt=%s | 4k=%s | thumb=%s",
         source_name,
         video_path.name,
         metadata.title,
         metadata.privacy_status,
         metadata.publish_at or "-",
+        f"{source_resolution}->{output_resolution}" if upscaled_4k else (output_resolution or "-"),
         thumbnail_path.name if thumbnail_path else "-",
     )
 
@@ -121,9 +130,40 @@ def _process_single_upload(
         publish_at=metadata.publish_at,
         workspace_id=settings.workspace_id,
         channel_name=settings.channel_name or None,
+        original_source_id=original_source_id,
+        upscaled_4k=upscaled_4k,
+        source_resolution=source_resolution,
+        output_resolution=output_resolution,
     )
     state.save()
     return True, video_id
+
+
+def _log_dry_run_upscale_plan(video_path: Path, *, replace_in_drive: bool = False) -> None:
+    try:
+        src = probe_video(video_path)
+    except Exception as exc:
+        logger.warning("[DRY RUN] Could not probe '%s' with ffprobe: %s", video_path.name, exc)
+        return
+    disp_w, disp_h = src.display_width, src.display_height
+    if is_already_4k(disp_w, disp_h):
+        logger.info("[DRY RUN] '%s' is already 4K (%dx%d); no upscale needed.", video_path.name, disp_w, disp_h)
+        return
+    target_w, target_h = compute_4k_dimensions(disp_w, disp_h)
+    action = (
+        f"upload 4K copy as '{video_path.name}' to Drive, trash original, and upload 4K video to YouTube"
+        if replace_in_drive
+        else "upload 4K video to YouTube"
+    )
+    logger.info(
+        "[DRY RUN] Would upscale '%s' from %dx%d -> %dx%d via FFmpeg, then %s.",
+        video_path.name,
+        disp_w,
+        disp_h,
+        target_w,
+        target_h,
+        action,
+    )
 
 
 def run(args: argparse.Namespace) -> int:
@@ -131,16 +171,18 @@ def run(args: argparse.Namespace) -> int:
     state = UploadState.load(settings.state_path)
     max_uploads = args.max_uploads if args.max_uploads is not None else settings.max_uploads_per_run
     source_mode = settings.resolve_source_mode(override=args.source, video_url=args.video_url)
+    upscale_enabled = settings.upscale_4k if args.upscale_4k is None else args.upscale_4k
 
     today_count = state.uploads_on_date(settings.timezone)
     limit_label = "unlimited" if settings.is_unlimited_daily else str(settings.daily_limit)
     logger.info(
-        "YouTube Automation | workspace=%s | mode=%s | timezone=%s | uploaded_today=%d/%s | dry_run=%s",
+        "YouTube Automation | workspace=%s | mode=%s | timezone=%s | uploaded_today=%d/%s | upscale_4k=%s | dry_run=%s",
         settings.workspace_id,
         source_mode,
         settings.timezone,
         today_count,
         limit_label,
+        upscale_enabled,
         args.dry_run,
     )
 
@@ -185,21 +227,45 @@ def run(args: argparse.Namespace) -> int:
 
     if source_mode == "url":
         with tempfile.TemporaryDirectory(prefix="yt-url-") as tmp:
-            video_path = _download_from_url(args.video_url, Path(tmp))
+            tmp_dir = Path(tmp)
+            video_path = _download_from_url(args.video_url, tmp_dir)
+            upload_path = video_path
+            upscaled_4k = False
+            src_res = None
+            out_res = None
+            if upscale_enabled:
+                if args.dry_run:
+                    _log_dry_run_upscale_plan(video_path)
+                else:
+                    res = upscale_video_to_4k(
+                        video_path,
+                        tmp_dir / "4k" / video_path.name,
+                        preset=settings.upscale_preset,
+                        crf=settings.upscale_crf,
+                    )
+                    upload_path = res.output_path
+                    upscaled_4k = res.upscaled
+                    src_res = res.source_resolution
+                    out_res = res.output_resolution
+
             did_upload, _ = _process_single_upload(
                 youtube_service=youtube_service,
                 settings=settings,
                 state=state,
                 source_name="url",
                 source_id=f"url:{args.video_url}",
-                video_path=video_path,
+                video_path=upload_path,
                 sidecar_json_path=None,
                 thumbnail_path=None,
                 title_override=args.title,
                 description_override=args.description,
                 privacy_override=args.privacy_status,
+                publish_at_override=args.publish_at,
                 dry_run=args.dry_run,
                 force=args.force,
+                upscaled_4k=upscaled_4k,
+                source_resolution=src_res,
+                output_resolution=out_res,
             )
             if did_upload:
                 uploaded_count += 1
@@ -234,25 +300,79 @@ def run(args: argparse.Namespace) -> int:
                     else None
                 )
 
+                upload_path = video_path
+                effective_file_id = item.file_id
+                effective_source_id = item.source_id
+                original_source_id: str | None = None
+                upscaled_4k = False
+                src_res: str | None = None
+                out_res: str | None = None
+
+                if upscale_enabled:
+                    if args.dry_run:
+                        _log_dry_run_upscale_plan(
+                            video_path,
+                            replace_in_drive=settings.drive_replace_original,
+                        )
+                    else:
+                        # Fail fast on malformed sidecar JSON or publishAt before spending time on 4K encoding.
+                        build_video_metadata(
+                            video_filename=item.name,
+                            settings=settings,
+                            sidecar=load_sidecar_json(json_path),
+                            title_override=args.title,
+                            description_override=args.description,
+                            privacy_override=args.privacy_status,
+                            publish_at_override=args.publish_at,
+                        )
+                        res = upscale_video_to_4k(
+                            video_path,
+                            tmp_dir / "4k" / item.name,
+                            preset=settings.upscale_preset,
+                            crf=settings.upscale_crf,
+                        )
+                        upload_path = res.output_path
+                        upscaled_4k = res.upscaled
+                        src_res = res.source_resolution
+                        out_res = res.output_resolution
+
+                        if res.upscaled and settings.drive_replace_original:
+                            replaced = replace_drive_video_with_4k(
+                                drive_service,
+                                folder_id=settings.gdrive_folder_id,
+                                old_file_id=item.file_id,
+                                name=item.name,
+                                local_4k_path=res.output_path,
+                                mime_type=item.mime_type,
+                            )
+                            effective_file_id = str(replaced["id"])
+                            effective_source_id = f"gdrive:{effective_file_id}"
+                            original_source_id = item.source_id
+
                 did_upload, _ = _process_single_upload(
                     youtube_service=youtube_service,
                     settings=settings,
                     state=state,
                     source_name="drive",
-                    source_id=item.source_id,
-                    video_path=video_path,
+                    source_id=effective_source_id,
+                    video_path=upload_path,
                     sidecar_json_path=json_path,
                     thumbnail_path=thumb_path,
                     title_override=args.title,
                     description_override=args.description,
                     privacy_override=args.privacy_status,
+                    publish_at_override=args.publish_at,
                     dry_run=args.dry_run,
                     force=args.force,
+                    original_source_id=original_source_id,
+                    upscaled_4k=upscaled_4k,
+                    source_resolution=src_res,
+                    output_resolution=out_res,
                 )
                 if did_upload:
                     uploaded_count += 1
                     if settings.gdrive_posted_folder_id:
-                        for fid in (item.file_id, item.sidecar_json_id, item.thumbnail_id):
+                        for fid in (effective_file_id, item.sidecar_json_id, item.thumbnail_id):
                             if not fid:
                                 continue
                             try:
@@ -280,25 +400,50 @@ def run(args: argparse.Namespace) -> int:
     for item in pending_local:
         if budget is not None and uploaded_count >= budget:
             break
-        did_upload, _ = _process_single_upload(
-            youtube_service=youtube_service,
-            settings=settings,
-            state=state,
-            source_name="local",
-            source_id=item.source_id,
-            video_path=item.video_path,
-            sidecar_json_path=item.sidecar_json_path,
-            thumbnail_path=item.thumbnail_path,
-            title_override=args.title,
-            description_override=args.description,
-            privacy_override=args.privacy_status,
-            dry_run=args.dry_run,
-            force=args.force,
-        )
-        if did_upload:
-            uploaded_count += 1
-            if settings.move_local_posted_files:
-                move_local_item_to_posted(item, settings.queue_posted_dir)
+        with tempfile.TemporaryDirectory(prefix="yt-local-") as tmp:
+            tmp_dir = Path(tmp)
+            upload_path = item.video_path
+            upscaled_4k = False
+            src_res = None
+            out_res = None
+            if upscale_enabled:
+                if args.dry_run:
+                    _log_dry_run_upscale_plan(item.video_path)
+                else:
+                    res = upscale_video_to_4k(
+                        item.video_path,
+                        tmp_dir / "4k" / item.name,
+                        preset=settings.upscale_preset,
+                        crf=settings.upscale_crf,
+                    )
+                    upload_path = res.output_path
+                    upscaled_4k = res.upscaled
+                    src_res = res.source_resolution
+                    out_res = res.output_resolution
+
+            did_upload, _ = _process_single_upload(
+                youtube_service=youtube_service,
+                settings=settings,
+                state=state,
+                source_name="local",
+                source_id=item.source_id,
+                video_path=upload_path,
+                sidecar_json_path=item.sidecar_json_path,
+                thumbnail_path=item.thumbnail_path,
+                title_override=args.title,
+                description_override=args.description,
+                privacy_override=args.privacy_status,
+                publish_at_override=args.publish_at,
+                dry_run=args.dry_run,
+                force=args.force,
+                upscaled_4k=upscaled_4k,
+                source_resolution=src_res,
+                output_resolution=out_res,
+            )
+            if did_upload:
+                uploaded_count += 1
+                if settings.move_local_posted_files:
+                    move_local_item_to_posted(item, settings.queue_posted_dir)
 
     logger.info("Finished local run. Videos uploaded: %d", uploaded_count)
     return 0
@@ -309,7 +454,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--workspace",
         default=None,
-        help="Optional workspace ID from config/workspaces.json",
+        help="Optional workspace ID from config/workspaces.json or channel ID from config/channels.json",
     )
     parser.add_argument("--source", choices=["auto", "drive", "local", "url"], default=None)
     parser.add_argument("--video-url", default=None, help="Direct http/https video URL to upload")
@@ -321,8 +466,20 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional privacy status override",
     )
+    parser.add_argument(
+        "--publish-at",
+        default=None,
+        help="Optional ISO 8601 schedule time with timezone offset (e.g. 2026-12-28T10:00:00+05:30)",
+    )
+    parser.add_argument(
+        "--upscale-4k",
+        dest="upscale_4k",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Enable/disable FFmpeg 4K upscaling before Drive replace and YouTube upload",
+    )
     parser.add_argument("--max-uploads", type=int, default=None, help="Max uploads for this run")
-    parser.add_argument("--dry-run", action="store_true", help="Validate without uploading")
+    parser.add_argument("--dry-run", action="store_true", help="Validate without uploading or modifying Drive")
     parser.add_argument(
         "--force",
         action="store_true",

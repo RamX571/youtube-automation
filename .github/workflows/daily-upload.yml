@@ -42,13 +42,23 @@ on:
           - private
           - unlisted
           - public
+      publish_at:
+        description: "Optional ISO 8601 schedule time with timezone (e.g. 2026-12-28T10:00:00+05:30)"
+        required: false
+        default: ""
+        type: string
+      upscale_4k:
+        description: "Upscale video to 4K with FFmpeg and replace the old Drive file before YouTube upload"
+        required: false
+        default: true
+        type: boolean
       unlimited:
         description: "Unlimited batch mode (upload all pending videos, ignores daily cap)"
         required: false
         default: false
         type: boolean
       dry_run:
-        description: "Dry run (validate without uploading)"
+        description: "Dry run (validate without uploading or modifying Drive)"
         required: false
         default: false
         type: boolean
@@ -80,6 +90,14 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
       - name: Install dependencies
         run: pip install -r requirements.txt
 
@@ -108,10 +126,15 @@ jobs:
           MAX_UPLOADS_PER_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.unlimited == false && '1' || '0' }}
           TIMEZONE: ${{ vars.TIMEZONE || 'Asia/Kolkata' }}
           SOURCE_MODE: ${{ inputs.source || vars.SOURCE_MODE || 'auto' }}
+          UPSCALE_4K: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.upscale_4k) == 'false' && 'false' || vars.UPSCALE_4K || 'true' }}
+          UPSCALE_PRESET: ${{ vars.UPSCALE_PRESET || 'faster' }}
+          UPSCALE_CRF: ${{ vars.UPSCALE_CRF || '18' }}
+          DRIVE_REPLACE_ORIGINAL: ${{ vars.DRIVE_REPLACE_ORIGINAL || 'true' }}
           WORKSPACE_ID: ${{ inputs.workspace_id }}
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
           INPUT_TITLE: ${{ inputs.title }}
           INPUT_PRIVACY_STATUS: ${{ inputs.privacy_status }}
+          INPUT_PUBLISH_AT: ${{ inputs.publish_at }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_FORCE: ${{ inputs.force }}
         run: |
@@ -127,6 +150,9 @@ jobs:
           fi
           if [ -n "$INPUT_PRIVACY_STATUS" ]; then
             args+=(--privacy-status "$INPUT_PRIVACY_STATUS")
+          fi
+          if [ -n "$INPUT_PUBLISH_AT" ]; then
+            args+=(--publish-at "$INPUT_PUBLISH_AT")
           fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             args+=(--dry-run)

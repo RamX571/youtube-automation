@@ -7,11 +7,17 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from src.config import Settings, load_settings
-from src.drive_source import select_pending_drive_videos
+from src.drive_source import (
+    DriveVideoItem,
+    replace_drive_video_with_4k,
+    select_pending_drive_videos,
+    upload_drive_file,
+)
 from src.local_source import move_local_item_to_posted, select_pending_local_videos
+from src.main import build_parser, run
 from src.metadata import (
     MAX_DESCRIPTION_BYTES,
     MAX_TAGS_TOTAL_CHARS,
@@ -23,6 +29,13 @@ from src.metadata import (
     validate_publish_at,
 )
 from src.state import UploadState, compute_sha256
+from src.video_upscaler import (
+    UpscaleResult,
+    VideoProbe,
+    build_ffmpeg_command,
+    compute_4k_dimensions,
+    is_already_4k,
+)
 from src.youtube_uploader import upload_thumbnail, upload_video_resumable
 
 
@@ -281,6 +294,331 @@ class TestUploader(unittest.TestCase):
             bad = Path(tmp) / "thumb.webp"
             bad.write_bytes(b"fake")
             self.assertFalse(upload_thumbnail(MagicMock(), "vid1", bad))
+
+
+class TestVideoUpscaler(unittest.TestCase):
+    def test_compute_4k_dimensions_preserves_orientation_and_aspect(self) -> None:
+        self.assertEqual(compute_4k_dimensions(1280, 720), (3840, 2160))
+        self.assertEqual(compute_4k_dimensions(1920, 1080), (3840, 2160))
+        self.assertEqual(compute_4k_dimensions(720, 1280), (2160, 3840))
+        self.assertEqual(compute_4k_dimensions(540, 960), (2160, 3840))
+        self.assertEqual(compute_4k_dimensions(1080, 1080), (2160, 2160))
+        self.assertEqual(compute_4k_dimensions(1920, 800), (3840, 1600))
+        self.assertEqual(compute_4k_dimensions(1024, 768), (2880, 2160))
+
+    def test_is_already_4k(self) -> None:
+        self.assertTrue(is_already_4k(3840, 2160))
+        self.assertTrue(is_already_4k(2160, 3840))
+        self.assertTrue(is_already_4k(2160, 2160))
+        self.assertFalse(is_already_4k(1920, 1080))
+        self.assertFalse(is_already_4k(1080, 1920))
+        self.assertFalse(is_already_4k(720, 1280))
+
+    def test_video_probe_display_dims_rotation_and_sar(self) -> None:
+        rotated = VideoProbe(width=1280, height=720, rotation=90, has_audio=True, duration_seconds=12.0)
+        self.assertEqual((rotated.display_width, rotated.display_height), (720, 1280))
+        anamorphic = VideoProbe(
+            width=720, height=576, rotation=0, has_audio=False, duration_seconds=5.0, sample_aspect_ratio=(64, 45)
+        )
+        self.assertEqual((anamorphic.display_width, anamorphic.display_height), (1024, 576))
+
+    def test_build_ffmpeg_command_variants(self) -> None:
+        cmd_mp4 = build_ffmpeg_command(
+            Path("in.mp4"),
+            Path("out.mp4"),
+            target_width=2160,
+            target_height=3840,
+            has_audio=True,
+            preset="faster",
+            crf=18,
+            use_cas=True,
+        )
+        vf = cmd_mp4[cmd_mp4.index("-vf") + 1]
+        self.assertIn("hqdn3d", vf)
+        self.assertIn("scale=2160:3840:flags=lanczos", vf)
+        self.assertIn("cas=strength=0.35", vf)
+        self.assertIn("libx264", cmd_mp4)
+        self.assertIn("+faststart", cmd_mp4)
+        self.assertIn("aac", cmd_mp4)
+
+        cmd_webm = build_ffmpeg_command(
+            Path("in.webm"),
+            Path("out.webm"),
+            target_width=3840,
+            target_height=2160,
+            has_audio=False,
+            use_cas=False,
+        )
+        vf_webm = cmd_webm[cmd_webm.index("-vf") + 1]
+        self.assertIn("unsharp=", vf_webm)
+        self.assertIn("libvpx-vp9", cmd_webm)
+        self.assertIn("-an", cmd_webm)
+
+    def test_publish_at_override_precedence(self) -> None:
+        settings = Settings(default_privacy_status="public")
+        meta = build_video_metadata(
+            "demo.mp4",
+            settings,
+            sidecar={"publishAt": "2026-12-25T10:30:00+05:30"},
+            publish_at_override="2026-12-28T18:00:00+05:30",
+        )
+        self.assertEqual(meta.privacy_status, "private")
+        self.assertEqual(meta.publish_at, "2026-12-28T12:30:00Z")
+
+    def test_upscale_env_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            cfg_dir.mkdir()
+            (cfg_dir / "settings.json").write_text("{}", encoding="utf-8")
+            settings = load_settings(
+                repo_root=root,
+                env={
+                    "UPSCALE_4K": "false",
+                    "UPSCALE_PRESET": "medium",
+                    "UPSCALE_CRF": "20",
+                    "DRIVE_REPLACE_ORIGINAL": "false",
+                },
+            )
+            self.assertFalse(settings.upscale_4k)
+            self.assertEqual(settings.upscale_preset, "medium")
+            self.assertEqual(settings.upscale_crf, 20)
+            self.assertFalse(settings.drive_replace_original)
+
+
+class TestDriveReplaceAndPipeline(unittest.TestCase):
+    def test_upload_drive_file_verifies_size_and_retries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local_video = Path(tmp) / "clip_4k.mp4"
+            local_video.write_bytes(b"1234567890")
+
+            mock_req = MagicMock()
+            mock_req.next_chunk.side_effect = [
+                OSError("transient blip"),
+                (None, {"id": "new4k123", "name": "clip_4k.mp4", "size": "10"}),
+            ]
+            mock_drive = MagicMock()
+            mock_drive.files().create.return_value = mock_req
+
+            sleeps: list[float] = []
+            uploaded = upload_drive_file(
+                mock_drive,
+                local_video,
+                folder_id="folder-1",
+                name="clip_4k.mp4",
+                sleep_fn=sleeps.append,
+            )
+            self.assertEqual(uploaded["id"], "new4k123")
+            self.assertEqual(len(sleeps), 1)
+
+    def test_replace_drive_video_uploads_before_trashing(self) -> None:
+        events: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            local_4k = Path(tmp) / "short.mp4"
+            local_4k.write_bytes(b"4k-bytes")
+
+            mock_drive = MagicMock()
+
+            def fake_upload(*args, **kwargs):
+                events.append(f"upload:{kwargs['name']}")
+                return {"id": "new-4k-id", "name": kwargs["name"], "size": "8"}
+
+            def fake_trash(service, file_id):
+                events.append(f"trash:{file_id}")
+
+            with patch("src.drive_source.upload_drive_file", side_effect=fake_upload), patch(
+                "src.drive_source.trash_drive_file", side_effect=fake_trash
+            ):
+                res = replace_drive_video_with_4k(
+                    mock_drive,
+                    folder_id="pending-folder",
+                    old_file_id="old-low-id",
+                    name="short.mp4",
+                    local_4k_path=local_4k,
+                )
+
+            self.assertEqual(events, ["upload:short.mp4", "trash:old-low-id"])
+            self.assertTrue(res["old_file_trashed"])
+            self.assertEqual(res["id"], "new-4k-id")
+
+    def test_replace_drive_video_keeps_old_file_when_upload_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local_4k = Path(tmp) / "short.mp4"
+            local_4k.write_bytes(b"4k-bytes")
+
+            with patch("src.drive_source.upload_drive_file", side_effect=RuntimeError("upload failed")), patch(
+                "src.drive_source.trash_drive_file"
+            ) as mock_trash:
+                with self.assertRaises(RuntimeError):
+                    replace_drive_video_with_4k(
+                        MagicMock(),
+                        folder_id="pending-folder",
+                        old_file_id="old-low-id",
+                        name="short.mp4",
+                        local_4k_path=local_4k,
+                    )
+                mock_trash.assert_not_called()
+
+    def test_replace_drive_video_tolerates_trash_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local_4k = Path(tmp) / "short.mp4"
+            local_4k.write_bytes(b"4k-bytes")
+
+            with patch(
+                "src.drive_source.upload_drive_file",
+                return_value={"id": "new-4k-id", "name": "short.mp4", "size": "8"},
+            ), patch("src.drive_source.trash_drive_file", side_effect=RuntimeError("perm denied")):
+                res = replace_drive_video_with_4k(
+                    MagicMock(),
+                    folder_id="pending-folder",
+                    old_file_id="old-low-id",
+                    name="short.mp4",
+                    local_4k_path=local_4k,
+                )
+            self.assertFalse(res["old_file_trashed"])
+            self.assertEqual(res["id"], "new-4k-id")
+
+    def test_state_tracks_original_and_new_source_id(self) -> None:
+        state = UploadState(Path("/tmp/unused.json"))
+        state.record(
+            source="drive",
+            source_id="gdrive:new4k",
+            original_source_id="gdrive:oldlow",
+            filename="short.mp4",
+            sha256_hex="abc",
+            youtube_video_id="yt1",
+            title="Short",
+            privacy_status="private",
+            upscaled_4k=True,
+            source_resolution="720x1280",
+            output_resolution="2160x3840",
+        )
+        self.assertTrue(state.has_source_id("gdrive:new4k"))
+        self.assertTrue(state.has_source_id("gdrive:oldlow"))
+
+    def test_main_drive_pipeline_upscales_replaces_schedules_and_moves_new_id(self) -> None:
+        events: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = Settings(
+                source_mode="drive",
+                gdrive_folder_id="pending-dir",
+                gdrive_posted_folder_id="posted-dir",
+                upscale_4k=True,
+                drive_replace_original=True,
+                repo_root=root,
+            )
+            item = DriveVideoItem(
+                file_id="old-1",
+                name="quedoc_short.mp4",
+                mime_type="video/mp4",
+                created_time="2026-12-26T00:00:00Z",
+                size_bytes=1024,
+            )
+
+            def fake_download(drive, file_id, dest_path):
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                dest_path.write_bytes(b"low-quality-bytes")
+                events.append(f"download:{file_id}")
+                return dest_path
+
+            def fake_upscale(in_path, out_path, **kwargs):
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                out_path.write_bytes(b"4k-quality-bytes")
+                events.append(f"upscale:{in_path.name}")
+                return UpscaleResult(
+                    output_path=out_path,
+                    upscaled=True,
+                    source_width=720,
+                    source_height=1280,
+                    output_width=2160,
+                    output_height=3840,
+                )
+
+            def fake_replace(drive, *, folder_id, old_file_id, name, local_4k_path, mime_type=None):
+                events.append(f"replace:{old_file_id}->{name}")
+                return {"id": "new-4k-1", "name": name}
+
+            def fake_yt_upload(yt, video_path, metadata):
+                events.append(f"yt_upload:{video_path.read_bytes().decode()}:{metadata.privacy_status}:{metadata.publish_at}")
+                return "ytVideo4K"
+
+            def fake_move(drive, file_id, from_id, to_id):
+                events.append(f"move:{file_id}:{from_id}->{to_id}")
+
+            args = build_parser().parse_args(
+                ["--source", "drive", "--publish-at", "2026-12-28T10:00:00+05:30"]
+            )
+            with patch("src.main.load_settings", return_value=settings), patch(
+                "src.main.get_oauth_credentials", return_value=MagicMock()
+            ), patch("src.main.build_youtube_client", return_value=MagicMock()), patch(
+                "src.main.build_drive_client", return_value=MagicMock()
+            ), patch("src.main.select_pending_drive_videos", return_value=[item]), patch(
+                "src.main.download_drive_file", side_effect=fake_download
+            ), patch("src.main.upscale_video_to_4k", side_effect=fake_upscale), patch(
+                "src.main.replace_drive_video_with_4k", side_effect=fake_replace
+            ), patch("src.main.upload_video_resumable", side_effect=fake_yt_upload), patch(
+                "src.main.move_drive_file", side_effect=fake_move
+            ):
+                rc = run(args)
+
+            self.assertEqual(rc, 0)
+            self.assertEqual(
+                events,
+                [
+                    "download:old-1",
+                    "upscale:quedoc_short.mp4",
+                    "replace:old-1->quedoc_short.mp4",
+                    "yt_upload:4k-quality-bytes:private:2026-12-28T04:30:00Z",
+                    "move:new-4k-1:pending-dir->posted-dir",
+                ],
+            )
+            saved = UploadState.load(settings.state_path)
+            self.assertEqual(len(saved.uploads), 1)
+            self.assertEqual(saved.uploads[0]["source_id"], "gdrive:new-4k-1")
+            self.assertEqual(saved.uploads[0]["original_source_id"], "gdrive:old-1")
+            self.assertTrue(saved.uploads[0]["upscaled_4k"])
+            self.assertEqual(saved.uploads[0]["output_resolution"], "2160x3840")
+
+    def test_main_drive_dry_run_never_replaces_or_uploads(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = Settings(
+                source_mode="drive",
+                gdrive_folder_id="pending-dir",
+                upscale_4k=True,
+                drive_replace_original=True,
+                repo_root=root,
+            )
+            item = DriveVideoItem(
+                file_id="old-1",
+                name="demo.mp4",
+                mime_type="video/mp4",
+                created_time="2026-12-26T00:00:00Z",
+                size_bytes=1024,
+            )
+
+            def fake_download(drive, file_id, dest_path):
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                dest_path.write_bytes(b"low-quality-bytes")
+                return dest_path
+
+            args = build_parser().parse_args(["--source", "drive", "--dry-run"])
+            with patch("src.main.load_settings", return_value=settings), patch(
+                "src.main.get_oauth_credentials", return_value=MagicMock()
+            ), patch("src.main.build_drive_client", return_value=MagicMock()), patch(
+                "src.main.select_pending_drive_videos", return_value=[item]
+            ), patch("src.main.download_drive_file", side_effect=fake_download), patch(
+                "src.main.upscale_video_to_4k"
+            ) as mock_upscale, patch("src.main.replace_drive_video_with_4k") as mock_replace, patch(
+                "src.main.upload_video_resumable"
+            ) as mock_yt:
+                rc = run(args)
+
+            self.assertEqual(rc, 0)
+            mock_upscale.assert_not_called()
+            mock_replace.assert_not_called()
+            mock_yt.assert_not_called()
 
 
 if __name__ == "__main__":

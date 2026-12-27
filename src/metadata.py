@@ -136,6 +136,7 @@ def build_video_metadata(
     title_override: str | None = None,
     description_override: str | None = None,
     privacy_override: str | None = None,
+    publish_at_override: str | None = None,
 ) -> VideoMetadata:
     """Merge filename defaults, settings.json, sidecar JSON, and CLI overrides."""
     data = sidecar or {}
@@ -182,7 +183,7 @@ def build_video_metadata(
             f"Invalid privacyStatus '{privacy}'. Must be one of: {sorted(ALLOWED_PRIVACY)}"
         )
 
-    publish_at = validate_publish_at(data.get("publishAt"))
+    publish_at = validate_publish_at(publish_at_override or data.get("publishAt"))
     if publish_at and privacy != "private":
         warnings.append(
             f"publishAt requires privacyStatus='private'; overriding '{privacy}' to 'private'."

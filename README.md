@@ -91,8 +91,20 @@ Is repo mein jaayein: **Settings → Secrets and variables → Actions → New r
 
 ### Option C: Manual Trigger / Test (`Actions` tab)
 **Actions → Daily YouTube Upload → Run workflow** par jaakar aap:
-- `dry_run: true` se bina upload kiye sab test kar sakte hain.
+- `upscale_4k: true` (default) se Drive video ko FFmpeg se 4K upscale karke old file ko Trash mein daal kar same naam par 4K video save karega aur wahi 4K video YouTube par upload karega.
+- `publish_at` mein ISO 8601 timezone timestamp (e.g., `2026-12-28T10:00:00+05:30`) dekar video YouTube par schedule kar sakte hain.
+- `dry_run: true` se bina Drive modify ya YouTube upload kiye plan validate kar sakte hain.
 - `source: url` aur `video_url` dekar kisi direct link se 1 video upload kar sakte hain.
+
+### Option D: `start` Trigger (Project Mode)
+Is repo ko project ke roop mein select karke **`start`** (ya **`स्टार्ट`**) likhne par `AGENTS.md` / `GEMINI.md` instructions ke mutabiq automatic workflow trigger hota hai:
+1. Google Drive pending folder se video uthata hai
+2. FFmpeg se aspect-ratio preserve karte hue 4K (`3840×2160` landscape, `2160×3840` Shorts/vertical, ya `2160×2160` square) upscale karta hai (pehle se 4K ho to skip)
+3. Naya 4K video **same filename** se Drive folder mein resumable upload karke verify karta hai
+4. Old low-quality video ko safely Drive Trash mein bhej deta hai (30-day recovery safety net)
+5. Wahi 4K video YouTube par schedule (`publishAt`) / upload karta hai
+
+Optional Repository Variables: `UPSCALE_4K` (`true`/`false`), `UPSCALE_PRESET` (`faster`/`medium`), `UPSCALE_CRF` (`18`), `DRIVE_REPLACE_ORIGINAL` (`true`/`false`).
 
 ---
 

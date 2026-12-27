@@ -12,5 +12,9 @@
   "description_footer": "",
   "auto_append_shorts_hashtag": false,
   "wait_for_processing_seconds": 90,
-  "move_local_posted_files": true
+  "move_local_posted_files": true,
+  "upscale_4k": true,
+  "upscale_preset": "faster",
+  "upscale_crf": 18,
+  "drive_replace_original": true
 }

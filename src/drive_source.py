@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import logging
+import mimetypes
+import random
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .config import THUMBNAIL_EXTENSIONS, VIDEO_EXTENSIONS
 from .state import UploadState
+
+logger = logging.getLogger(__name__)
+
+DRIVE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024  # 8 MiB (multiple of 256 KiB)
+RETRIABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+MAX_DRIVE_RETRIES = 5
 
 
 def _escape_drive_query_value(value: str) -> str:
@@ -145,3 +155,152 @@ def move_drive_file(
         fields="id, parents",
         supportsAllDrives=True,
     ).execute()
+
+
+def _is_retriable_drive_error(err: Exception) -> bool:
+    resp = getattr(err, "resp", None)
+    status = getattr(resp, "status", None)
+    return status in RETRIABLE_STATUS_CODES
+
+
+def upload_drive_file(
+    drive_service: Any,
+    local_path: Path,
+    *,
+    folder_id: str,
+    name: str | None = None,
+    mime_type: str | None = None,
+    chunk_size: int = DRIVE_UPLOAD_CHUNK_BYTES,
+    max_retries: int = MAX_DRIVE_RETRIES,
+    sleep_fn: Any = time.sleep,
+) -> dict[str, Any]:
+    """Upload a file (>10 MB safe) to a Google Drive folder using chunked resumable upload."""
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaFileUpload
+
+    if not local_path.exists():
+        raise FileNotFoundError(f"Drive upload source file not found: {local_path}")
+    local_size = local_path.stat().st_size
+    if local_size <= 0:
+        raise ValueError(f"Refusing to upload empty file to Google Drive: {local_path}")
+
+    target_name = name or local_path.name
+    resolved_mime = mime_type or mimetypes.guess_type(target_name)[0] or "video/mp4"
+    body = {"name": target_name, "parents": [folder_id]}
+    media = MediaFileUpload(
+        str(local_path),
+        mimetype=resolved_mime,
+        chunksize=chunk_size,
+        resumable=True,
+    )
+    request = drive_service.files().create(
+        body=body,
+        media_body=media,
+        fields="id, name, mimeType, size, parents, webViewLink",
+        supportsAllDrives=True,
+    )
+
+    response: dict[str, Any] | None = None
+    retries = 0
+    while response is None:
+        try:
+            status, response = request.next_chunk()
+            if status:
+                pct = int(status.progress() * 100)
+                logger.info("Drive upload progress (%s): %d%%", target_name, pct)
+        except HttpError as err:
+            if _is_retriable_drive_error(err) and retries < max_retries:
+                retries += 1
+                delay = (2 ** retries) + random.uniform(0, 1)
+                logger.warning(
+                    "Retriable Drive HTTP error (%s). Retry %d/%d in %.1fs.",
+                    getattr(err.resp, "status", "unknown"),
+                    retries,
+                    max_retries,
+                    delay,
+                )
+                sleep_fn(delay)
+                continue
+            raise
+        except OSError as err:
+            if retries < max_retries:
+                retries += 1
+                delay = (2 ** retries) + random.uniform(0, 1)
+                logger.warning(
+                    "Retriable Drive network error (%s). Retry %d/%d in %.1fs.",
+                    err.__class__.__name__,
+                    retries,
+                    max_retries,
+                    delay,
+                )
+                sleep_fn(delay)
+                continue
+            raise
+
+    file_id = response.get("id")
+    if not file_id:
+        raise RuntimeError(f"Drive upload completed without returning a file ID: {response}")
+
+    remote_size_raw = response.get("size")
+    if remote_size_raw is not None and int(remote_size_raw) != local_size:
+        raise RuntimeError(
+            f"Drive uploaded size mismatch for '{target_name}': "
+            f"local={local_size} bytes, remote={remote_size_raw} bytes."
+        )
+    return response
+
+
+def trash_drive_file(drive_service: Any, file_id: str) -> None:
+    """Move a Google Drive file to Trash so it is removed from the folder safely."""
+    drive_service.files().update(
+        fileId=file_id,
+        body={"trashed": True},
+        fields="id, trashed",
+        supportsAllDrives=True,
+    ).execute()
+
+
+def replace_drive_video_with_4k(
+    drive_service: Any,
+    *,
+    folder_id: str,
+    old_file_id: str,
+    name: str,
+    local_4k_path: Path,
+    mime_type: str | None = None,
+    chunk_size: int = DRIVE_UPLOAD_CHUNK_BYTES,
+    max_retries: int = MAX_DRIVE_RETRIES,
+    sleep_fn: Any = time.sleep,
+) -> dict[str, Any]:
+    """Upload the 4K video with the exact same name, verify it, then trash the old video.
+
+    Uploading before trashing ensures the original file is never lost if the upload fails.
+    """
+    uploaded = upload_drive_file(
+        drive_service,
+        local_4k_path,
+        folder_id=folder_id,
+        name=name,
+        mime_type=mime_type,
+        chunk_size=chunk_size,
+        max_retries=max_retries,
+        sleep_fn=sleep_fn,
+    )
+    new_id = str(uploaded["id"])
+    logger.info("Saved 4K video to Drive folder as '%s' (id=%s).", name, new_id)
+
+    try:
+        trash_drive_file(drive_service, old_file_id)
+        logger.info("Removed old video (id=%s) from Drive folder (moved to Trash).", old_file_id)
+        uploaded["old_file_trashed"] = True
+    except Exception as exc:
+        logger.warning(
+            "Saved 4K video '%s' (id=%s), but could not trash old video (id=%s): %s",
+            name,
+            new_id,
+            old_file_id,
+            exc,
+        )
+        uploaded["old_file_trashed"] = False
+
+    return uploaded

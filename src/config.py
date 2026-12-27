@@ -54,6 +54,10 @@ class Settings:
     auto_append_shorts_hashtag: bool = False
     wait_for_processing_seconds: int = 90
     move_local_posted_files: bool = True
+    upscale_4k: bool = True
+    upscale_preset: str = "faster"
+    upscale_crf: int = 18
+    drive_replace_original: bool = True
 
     gdrive_folder_id: str = ""
     gdrive_posted_folder_id: str = ""
@@ -235,6 +239,13 @@ def load_settings(
     if raw_daily_default is None:
         raw_daily_default = raw.get("daily_limit", 0)
 
+    upscale_preset = str(
+        environ.get("UPSCALE_PRESET") or raw.get("upscale_preset") or "faster"
+    ).strip().lower()
+    upscale_crf = _parse_int(environ.get("UPSCALE_CRF"), int(raw.get("upscale_crf", 18)), 0)
+    if upscale_crf > 51:
+        raise ValueError(f"Expected UPSCALE_CRF <= 51, got {upscale_crf}")
+
     return Settings(
         timezone=str(
             environ.get("TIMEZONE")
@@ -266,6 +277,13 @@ def load_settings(
             None, int(raw.get("wait_for_processing_seconds", 90)), 0
         ),
         move_local_posted_files=_parse_bool(raw.get("move_local_posted_files"), True),
+        upscale_4k=_parse_bool(environ.get("UPSCALE_4K"), _parse_bool(raw.get("upscale_4k"), True)),
+        upscale_preset=upscale_preset,
+        upscale_crf=upscale_crf,
+        drive_replace_original=_parse_bool(
+            environ.get("DRIVE_REPLACE_ORIGINAL"),
+            _parse_bool(raw.get("drive_replace_original"), True),
+        ),
         gdrive_folder_id=gdrive_folder_id,
         gdrive_posted_folder_id=gdrive_posted_folder_id,
         workspace_id=str((ws or {}).get("id") or "ws-default"),

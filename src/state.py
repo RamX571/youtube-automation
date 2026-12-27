@@ -66,7 +66,10 @@ class UploadState:
             raise
 
     def has_source_id(self, source_id: str) -> bool:
-        return any(entry.get("source_id") == source_id for entry in self.uploads)
+        return any(
+            entry.get("source_id") == source_id or entry.get("original_source_id") == source_id
+            for entry in self.uploads
+        )
 
     def has_sha256(self, sha256_hex: str) -> bool:
         return any(entry.get("sha256") == sha256_hex for entry in self.uploads)
@@ -105,6 +108,10 @@ class UploadState:
         publish_at: str | None = None,
         workspace_id: str | None = None,
         channel_name: str | None = None,
+        original_source_id: str | None = None,
+        upscaled_4k: bool = False,
+        source_resolution: str | None = None,
+        output_resolution: str | None = None,
         now_utc: datetime | None = None,
     ) -> dict[str, Any]:
         ts = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -124,5 +131,13 @@ class UploadState:
             entry["workspace_id"] = workspace_id
         if channel_name:
             entry["channel_name"] = channel_name
+        if original_source_id and original_source_id != source_id:
+            entry["original_source_id"] = original_source_id
+        if upscaled_4k:
+            entry["upscaled_4k"] = True
+        if source_resolution:
+            entry["source_resolution"] = source_resolution
+        if output_resolution:
+            entry["output_resolution"] = output_resolution
         self.uploads.append(entry)
         return entry
