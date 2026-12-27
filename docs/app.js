@@ -11,6 +11,8 @@
   // Matches .github/workflows/daily-upload.yml schedule: "30 4 * * *" (04:30 UTC = 10:00 AM IST)
   const CRON_UTC_HOUR = 4;
   const CRON_UTC_MINUTE = 30;
+  const FETCH_TIMEOUT_MS = 18000;
+  const LIVE_POLL_INTERVAL_MS = 15000;
   const ALLOWED_SOURCES = ["auto", "drive", "local", "url"];
   const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm", ".mkv", ".m4v"];
   const SECRET_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -23,7 +25,7 @@
     "GDRIVE_POSTED_FOLDER_ID"
   ];
 
-  // Consistent line SVG icons (zero emoji)
+  // Consistent inline line SVG icons (zero emoji)
   const ICONS = {
     check: `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`,
     alert: `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
@@ -33,11 +35,13 @@
     trash: `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
     ext: `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>`,
     refresh: `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>`,
-    copy: `<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+    copy: `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
     video: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="14" height="14" rx="2"/><polygon points="22 8 16 12 22 16 22 8"/></svg>`,
     users: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>`,
     activity: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`,
-    search: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`
+    search: `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+    rotate: `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>`,
+    stop: `<svg class="icon icon-xs" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`
   };
 
   function safeStorageGet(store, key) {
@@ -83,17 +87,24 @@
     settings: {},
     activeChannelId: "",
     videoTab: "all",
+    videoSort: "newest",
+    runFilter: "all",
     search: "",
+    lastSyncedAt: null,
+    syncError: "",
     connectingOAuth: false,
     refreshingChannelIds: new Set(),
     // In-memory only: Google OAuth access tokens (never persisted to storage)
     googleTokens: new Map(), // channelId -> { accessToken, expiresAt }
     sessionGen: 0,
     refreshRunsTimer: null,
+    livePollTimer: null,
+    countdownTimer: null,
     focusTimer: null,
     lastFocusedEl: null,
     mouseDownBackdropId: null,
-    pendingConfirmFn: null
+    pendingConfirmFn: null,
+    navObserver: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -149,6 +160,21 @@
     else safeStorageSet(window.sessionStorage, "yt_studio_gh_token", token);
   }
 
+  async function fetchWithTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Request timed out. Please check your connection and retry.");
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function formatNumber(val) {
     if (val === null || val === undefined || val === "") return "—";
     const num = Number(val);
@@ -184,6 +210,21 @@
     }
   }
 
+  function formatDuration(startIso, endIso) {
+    if (!startIso) return "";
+    const start = new Date(startIso).getTime();
+    const end = endIso ? new Date(endIso).getTime() : Date.now();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return "";
+    const sec = Math.max(0, Math.round((end - start) / 1000));
+    if (sec < 60) return `${sec}s`;
+    const mins = Math.floor(sec / 60);
+    const remSec = sec % 60;
+    if (mins < 60) return remSec ? `${mins}m ${remSec}s` : `${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    const remMin = mins % 60;
+    return `${hrs}h ${remMin}m`;
+  }
+
   function relativeTime(iso) {
     if (!iso) return "Never";
     const ms = new Date(iso).getTime();
@@ -203,6 +244,43 @@
       const mins = Math.round(abs / 60);
       return diffSec < 0 ? `${mins}m ago` : `in ${mins}m`;
     }
+  }
+
+  function parseResolution(resStr) {
+    const m = String(resStr || "").trim().match(/^(\d+)\s*[xX×]\s*(\d+)$/);
+    if (!m) return null;
+    const w = Number(m[1]);
+    const h = Number(m[2]);
+    const longEdge = Math.max(w, h);
+    const shortEdge = Math.min(w, h);
+    if (longEdge >= 3800 || shortEdge >= 2100) return { label: "4K", is4k: true, raw: `${w}×${h}` };
+    if (longEdge >= 2500 || shortEdge >= 1400) return { label: "1440p", is4k: false, raw: `${w}×${h}` };
+    if (longEdge >= 1900 || shortEdge >= 1000) return { label: "1080p", is4k: false, raw: `${w}×${h}` };
+    if (longEdge >= 1200 || shortEdge >= 700) return { label: "720p", is4k: false, raw: `${w}×${h}` };
+    return { label: `${shortEdge}p`, is4k: false, raw: `${w}×${h}` };
+  }
+
+  function getIstParts(date) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).formatToParts(date);
+    const map = {};
+    parts.forEach((p) => { map[p.type] = p.value; });
+    const hr = map.hour === "24" ? "00" : map.hour;
+    return `${map.year}-${map.month}-${map.day}T${hr}:${map.minute}`;
+  }
+
+  function datetimeLocalToIstIso(val) {
+    const clean = String(val || "").trim();
+    if (!clean) return "";
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(clean)) return "";
+    return `${clean.slice(0, 16)}:00+05:30`;
   }
 
   function getNextAutoUploadInfo() {
@@ -242,6 +320,8 @@
     const next = theme === "dark" ? "dark" : "light";
     state.theme = next;
     document.documentElement.setAttribute("data-theme", next);
+    const meta = $("themeColorMeta");
+    if (meta) meta.setAttribute("content", next === "dark" ? "#070b14" : "#f5f7fb");
     safeStorageSet(window.localStorage, "yt_studio_theme", next);
     const aria = next === "dark" ? "Switch to light mode" : "Switch to dark mode";
     ["themeBtn", "gateThemeBtn"].forEach((id) => {
@@ -250,14 +330,48 @@
     });
   }
 
+  /* ---------- Network & Sync Banners ---------- */
+  function updateOfflineBanner() {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    $("offlineBanner").classList.toggle("hidden", !offline);
+  }
+
+  function showSyncError(message) {
+    state.syncError = message || "";
+    const banner = $("syncErrorBanner");
+    if (!message) {
+      banner.classList.add("hidden");
+      return;
+    }
+    $("syncErrorText").textContent = message;
+    banner.classList.remove("hidden");
+  }
+
+  /* ---------- Loading Skeletons ---------- */
+  function renderSkeletons() {
+    $("channelsGrid").innerHTML = `
+      <div class="skeleton skeleton-card" aria-hidden="true"></div>
+      <div class="skeleton skeleton-card" aria-hidden="true"></div>`;
+    $("videosContainer").innerHTML = `
+      <div class="stack-md">
+        <div class="skeleton skeleton-row" aria-hidden="true"></div>
+        <div class="skeleton skeleton-row" aria-hidden="true"></div>
+      </div>`;
+    $("runsContainer").innerHTML = `
+      <div class="stack-md">
+        <div class="skeleton skeleton-row" aria-hidden="true"></div>
+      </div>`;
+  }
+
   /* ---------- Toasts ---------- */
   function toast(message, kind = "info") {
     const stack = $("toastStack");
     while (stack.children.length >= 4) stack.firstElementChild.remove();
     const el = document.createElement("div");
     el.className = `toast ${kind}`;
+    el.setAttribute("role", kind === "err" ? "alert" : "status");
     const icon = kind === "ok" ? ICONS.check : kind === "err" ? ICONS.alert : ICONS.info;
-    el.innerHTML = `<span class="toast-icon">${icon}</span><span class="toast-msg">${esc(message)}</span><button type="button" class="icon-btn" style="border:none;background:transparent;min-width:44px;min-height:44px" aria-label="Dismiss notification">${ICONS.close}</button>`;
+    el.innerHTML = `<span class="toast-icon">${icon}</span><span class="toast-msg">${esc(message)}</span><button type="button" class="icon-btn" style="border:none;background:transparent;min-width:36px;min-height:36px;width:36px;height:36px" aria-label="Dismiss notification">${ICONS.close}</button>`;
     let timer = null;
     const arm = () => {
       timer = setTimeout(() => el.remove(), 4800);
@@ -275,10 +389,10 @@
     arm();
   }
 
-  async function copyText(text) {
+  async function copyText(text, successMsg = "Copied to clipboard.") {
     try {
       await navigator.clipboard.writeText(text);
-      toast("Copied to clipboard.", "ok");
+      toast(successMsg, "ok");
     } catch {
       const ta = document.createElement("textarea");
       ta.value = text;
@@ -288,7 +402,7 @@
       ta.select();
       try {
         document.execCommand("copy");
-        toast("Copied to clipboard.", "ok");
+        toast(successMsg, "ok");
       } catch {
         toast("Could not copy automatically.", "err");
       }
@@ -309,7 +423,7 @@
     if (state.token) {
       headers.Authorization = `Bearer ${state.token}`;
     }
-    const res = await fetch(url, { ...options, headers });
+    const res = await fetchWithTimeout(url, { ...options, headers });
     if (!res.ok) {
       let msg = `GitHub API error (${res.status})`;
       try {
@@ -382,11 +496,16 @@
     return "";
   }
 
+  function isRunActive(run) {
+    const st = String(run?.status || "").toLowerCase();
+    return st === "queued" || st === "in_progress" || st === "waiting" || st === "requested";
+  }
+
   /* ---------- YouTube Data API: Full Uploads Playlist + Total Likes ---------- */
   async function fetchYouTubeChannelWithLikes(accessToken) {
     const authHeader = { Authorization: `Bearer ${accessToken}` };
 
-    const chRes = await fetch(
+    const chRes = await fetchWithTimeout(
       "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&mine=true",
       { headers: authHeader }
     );
@@ -412,7 +531,6 @@
       const videoStats = {};
 
       if (uploadsPlaylistId) {
-        // Step 1: Paginate through ALL pages of the uploads playlist
         const videoIds = [];
         let pageToken = "";
         let guard = 0;
@@ -425,10 +543,9 @@
           url.searchParams.set("maxResults", "50");
           if (pageToken) url.searchParams.set("pageToken", pageToken);
 
-          const plRes = await fetch(url.toString(), { headers: authHeader });
+          const plRes = await fetchWithTimeout(url.toString(), { headers: authHeader });
           if (!plRes.ok) {
             if (plRes.status === 404) {
-              // Empty / uninitialized uploads playlist
               totalLikes = 0;
               break;
             }
@@ -445,7 +562,6 @@
           if (!pageToken) break;
         }
 
-        // Step 2: Fetch videos.list(part=statistics,snippet) in batches of 50 and sum likeCount
         if (totalLikes === null) {
           let sum = 0;
           for (let i = 0; i < videoIds.length; i += 50) {
@@ -454,7 +570,7 @@
             vUrl.searchParams.set("part", "statistics,snippet");
             vUrl.searchParams.set("id", batch.join(","));
 
-            const vRes = await fetch(vUrl.toString(), { headers: authHeader });
+            const vRes = await fetchWithTimeout(vUrl.toString(), { headers: authHeader });
             if (!vRes.ok) {
               const err = new Error(`YouTube videos API error (${vRes.status})`);
               err.status = vRes.status;
@@ -512,12 +628,12 @@
         gh(`/repos/${OWNER}/${REPO}/contents/config/settings.json`),
         gh(`/repos/${OWNER}/${REPO}/actions/variables?per_page=100`),
         gh(`/repos/${OWNER}/${REPO}/actions/secrets?per_page=100`),
-        gh(`/repos/${OWNER}/${REPO}/actions/runs?per_page=25`),
+        gh(`/repos/${OWNER}/${REPO}/actions/runs?per_page=30`),
         gh(`/repos/${OWNER}/${REPO}/contents/queue/pending`)
       ]);
     if (gen !== state.sessionGen) return;
 
-    // Channels (fallback to legacy workspaces.json only on 404)
+    // Channels
     state.channelsParseFailed = false;
     state.channelsSha = null;
     state.channels = [];
@@ -635,6 +751,10 @@
     } else {
       state.localQueueError = "Could not inspect queue/pending/.";
     }
+
+    state.lastSyncedAt = new Date().toISOString();
+    showSyncError("");
+    syncLivePolling();
   }
 
   async function saveChannelsToGitHub(commitMsg) {
@@ -670,15 +790,63 @@
   }
 
   async function refreshRunsOnly() {
+    if (!state.token || document.hidden) return;
     const gen = state.sessionGen;
     try {
-      const data = await gh(`/repos/${OWNER}/${REPO}/actions/runs?per_page=25`);
+      const data = await gh(`/repos/${OWNER}/${REPO}/actions/runs?per_page=30`);
       if (gen !== state.sessionGen) return;
+      const hadActive = state.runs.some(isRunActive);
       state.runs = Array.isArray(data.workflow_runs) ? data.workflow_runs.filter(isPlainObject) : [];
+      state.lastSyncedAt = new Date().toISOString();
+      const nowActive = state.runs.some(isRunActive);
       renderHomeMetrics();
+      renderLiveBanner();
       renderRuns();
+      renderSyncTimestamp();
+      syncLivePolling();
+
+      // If an active run just finished, reload uploads/state too
+      if (hadActive && !nowActive) {
+        await loadFromGitHub();
+        renderAll();
+        toast("Workflow finished. Dashboard synced with latest uploads.", "ok");
+      }
     } catch (err) {
       handleSessionError(err);
+    }
+  }
+
+  function syncLivePolling() {
+    const hasActive = Boolean(state.token) && state.runs.some(isRunActive);
+    if (hasActive && !state.livePollTimer) {
+      state.livePollTimer = setInterval(refreshRunsOnly, LIVE_POLL_INTERVAL_MS);
+    } else if (!hasActive && state.livePollTimer) {
+      clearInterval(state.livePollTimer);
+      state.livePollTimer = null;
+    }
+  }
+
+  function startCountdownTimer() {
+    if (state.countdownTimer) clearInterval(state.countdownTimer);
+    state.countdownTimer = setInterval(() => {
+      if (!state.token || $("appView").classList.contains("hidden")) return;
+      renderNextUploadMetric();
+      renderSyncTimestamp();
+    }, 60000);
+  }
+
+  function stopTimers() {
+    if (state.refreshRunsTimer) {
+      clearTimeout(state.refreshRunsTimer);
+      state.refreshRunsTimer = null;
+    }
+    if (state.livePollTimer) {
+      clearInterval(state.livePollTimer);
+      state.livePollTimer = null;
+    }
+    if (state.countdownTimer) {
+      clearInterval(state.countdownTimer);
+      state.countdownTimer = null;
     }
   }
 
@@ -866,11 +1034,12 @@
     });
   }
 
-  /* ---------- Workflow Dispatch ---------- */
+  /* ---------- Workflow Dispatch & Controls ---------- */
   async function dispatchWorkflow(opts) {
     const safeSource = resolveSourceMode(opts.source || state.repoVars.SOURCE_MODE, "auto");
     const inputs = {
       source: safeSource,
+      upscale_4k: String(opts.upscale4k !== false),
       unlimited: String(Boolean(opts.unlimited)),
       dry_run: String(Boolean(opts.dryRun)),
       force: String(Boolean(opts.force))
@@ -878,8 +1047,10 @@
     const targetWs = opts.workspaceId || state.activeChannelId;
     if (targetWs) inputs.workspace_id = targetWs;
     if (opts.videoUrl) inputs.video_url = opts.videoUrl;
+    if (opts.folderId) inputs.folder_id = opts.folderId;
     if (opts.title) inputs.title = opts.title;
     if (opts.privacyStatus) inputs.privacy_status = opts.privacyStatus;
+    if (opts.publishAt) inputs.publish_at = opts.publishAt;
 
     await gh(`/repos/${OWNER}/${REPO}/actions/workflows/${WORKFLOW_FILE}/dispatches`, {
       method: "POST",
@@ -891,11 +1062,78 @@
     state.refreshRunsTimer = setTimeout(() => {
       state.refreshRunsTimer = null;
       refreshRunsOnly();
-    }, 3200);
+    }, 3000);
+  }
+
+  async function rerunWorkflow(runId) {
+    await gh(`/repos/${OWNER}/${REPO}/actions/runs/${encodeURIComponent(runId)}/rerun`, {
+      method: "POST"
+    });
+    toast("Re-run triggered on GitHub Actions.", "ok");
+    setTimeout(refreshRunsOnly, 2500);
+  }
+
+  async function cancelWorkflow(runId) {
+    await gh(`/repos/${OWNER}/${REPO}/actions/runs/${encodeURIComponent(runId)}/cancel`, {
+      method: "POST"
+    });
+    toast("Cancellation requested for workflow run.", "info");
+    setTimeout(refreshRunsOnly, 2500);
+  }
+
+  function exportDiagnostics() {
+    const { uploaded, scheduled } = splitUploads();
+    const safeReport = {
+      generatedAt: new Date().toISOString(),
+      repository: `${OWNER}/${REPO}`,
+      branch: BRANCH,
+      channelsCount: state.channels.length,
+      activeChannelId: state.activeChannelId,
+      channels: state.channels.map((c) => ({
+        id: c.id,
+        name: c.name,
+        handle: c.handle,
+        subs: c.subs,
+        videos: c.videos,
+        views: c.views,
+        totalLikes: c.totalLikes,
+        lastSyncedAt: c.lastSyncedAt,
+        refreshTokenSecret: c.refreshTokenSecret
+      })),
+      uploadsSummary: {
+        total: state.uploads.length,
+        uploaded: uploaded.length,
+        scheduled: scheduled.length,
+        upscaledOr4k: state.uploads.filter((u) => parseResolution(u.output_resolution)?.is4k).length
+      },
+      configuredSecretNames: state.secretNames ? [...state.secretNames].sort() : "unavailable",
+      repoVariables: state.repoVars,
+      recentRuns: state.runs.slice(0, 10).map((r) => ({
+        id: r.id,
+        run_number: r.run_number,
+        name: r.name,
+        event: r.event,
+        status: r.status,
+        conclusion: r.conclusion,
+        created_at: r.created_at,
+        duration: formatDuration(r.created_at, r.updated_at)
+      }))
+    };
+    const blob = new Blob([JSON.stringify(safeReport, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `yt-studio-diagnostics-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast("Exported safe diagnostics JSON.", "ok");
   }
 
   /* ---------- Views & Modals ---------- */
   function showGate(errMsg = "") {
+    stopTimers();
     $("appView").classList.add("hidden");
     $("authGate").classList.remove("hidden");
     if (errMsg) {
@@ -909,14 +1147,13 @@
   function showApp() {
     $("authGate").classList.add("hidden");
     $("appView").classList.remove("hidden");
+    startCountdownTimer();
+    setupSectionObserver();
   }
 
   function performSignOut(gateErr = "") {
     state.sessionGen += 1;
-    if (state.refreshRunsTimer) {
-      clearTimeout(state.refreshRunsTimer);
-      state.refreshRunsTimer = null;
-    }
+    stopTimers();
     closeAllModals();
     state.token = "";
     state.user = null;
@@ -932,20 +1169,35 @@
     state.settings = {};
     state.activeChannelId = "";
     state.videoTab = "all";
+    state.videoSort = "newest";
+    state.runFilter = "all";
     state.search = "";
+    state.lastSyncedAt = null;
+    state.syncError = "";
     state.googleTokens.clear();
     state.refreshingChannelIds.clear();
     state.pendingConfirmFn = null;
     $("searchInput").value = "";
+    $("videoSortSelect").value = "newest";
+    $("runFilterSelect").value = "all";
+    updateSearchAffordances();
     $("ghTokenInput").value = "";
     $("ghTokenInput").type = "password";
     $("eyeOpenIcon").classList.remove("hidden");
     $("eyeOffIcon").classList.add("hidden");
     $("toggleTokenVisBtn").setAttribute("aria-pressed", "false");
     $("toggleTokenVisBtn").setAttribute("aria-label", "Show token");
+    showSyncError("");
+    $("liveRunBanner").classList.add("hidden");
     persistToken("", false);
     showGate(gateErr);
     if (!gateErr) toast("Signed out.", "info");
+  }
+
+  function getFocusableElements(container) {
+    return [...container.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )].filter((el) => el.offsetParent !== null);
   }
 
   function openModal(id) {
@@ -955,7 +1207,7 @@
     document.body.classList.add("modal-open");
     if (state.focusTimer) clearTimeout(state.focusTimer);
     state.focusTimer = setTimeout(() => {
-      const target = modal.querySelector("input:not([type=hidden]), select, button.btn-primary, button.icon-btn");
+      const target = modal.querySelector("input:not([type=hidden]):not([disabled]), select:not([disabled]), button.btn-primary, button.btn-red, button.icon-btn");
       if (target) target.focus();
     }, 30);
   }
@@ -986,6 +1238,25 @@
     document.body.classList.remove("modal-open");
   }
 
+  function setupSectionObserver() {
+    if (state.navObserver) state.navObserver.disconnect();
+    if (!("IntersectionObserver" in window)) return;
+    const navLinks = [...document.querySelectorAll(".topbar-nav .nav-link")];
+    const sections = navLinks.map((l) => $(l.dataset.nav)).filter(Boolean);
+    if (!sections.length) return;
+    state.navObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (!visible) return;
+        navLinks.forEach((l) => l.classList.toggle("active", l.dataset.nav === visible.target.id));
+      },
+      { rootMargin: "-20% 0px -60% 0px", threshold: [0.1, 0.35, 0.6] }
+    );
+    sections.forEach((s) => state.navObserver.observe(s));
+  }
+
   /* ---------- Render Functions ---------- */
   function renderTopbar() {
     if (!state.user) return;
@@ -1014,6 +1285,32 @@
     $("setupAlertDot").classList.toggle("hidden", !(missingCore || missingClientId));
   }
 
+  function renderSyncTimestamp() {
+    const el = $("lastSyncedLabel");
+    if (!el) return;
+    if (!state.lastSyncedAt) {
+      el.textContent = "";
+      return;
+    }
+    el.textContent = `Last synced ${relativeTime(state.lastSyncedAt)} (${formatIst(state.lastSyncedAt)})`;
+  }
+
+  function renderLiveBanner() {
+    const active = state.runs.find(isRunActive);
+    const banner = $("liveRunBanner");
+    if (!active) {
+      banner.classList.add("hidden");
+      return;
+    }
+    const statusLabel = String(active.status || "running").replaceAll("_", " ");
+    const cap = statusLabel.charAt(0).toUpperCase() + statusLabel.slice(1);
+    $("liveRunTitle").textContent = `${active.name || "Workflow"} — ${cap} (#${active.run_number || "—"})`;
+    $("liveRunMeta").textContent = `Started ${relativeTime(active.created_at)} · Auto-refreshing every 15 seconds`;
+    const logsUrl = safeUrl(active.html_url);
+    $("liveRunLogsLink").href = logsUrl || `https://github.com/${OWNER}/${REPO}/actions`;
+    banner.classList.remove("hidden");
+  }
+
   function splitUploads() {
     const now = Date.now();
     const uploaded = [];
@@ -1026,28 +1323,47 @@
     return { uploaded, scheduled };
   }
 
+  function renderNextUploadMetric() {
+    const nextInfo = getNextAutoUploadInfo();
+    $("kpiNextUpload").textContent = nextInfo.shortLabel;
+    $("kpiNextUploadNote").textContent = `${nextInfo.label} (${nextInfo.countdown})`;
+  }
+
   function renderHomeMetrics() {
     const { uploaded, scheduled } = splitUploads();
+    const count4k = state.uploads.filter((u) => parseResolution(u.output_resolution)?.is4k).length;
 
     // 1. Videos uploaded
     $("kpiUploaded").textContent = formatNumber(uploaded.length);
     $("kpiUploadedNote").textContent =
-      uploaded.length === 0 ? "No completed uploads yet" : "Recorded in upload log";
+      uploaded.length === 0
+        ? count4k > 0
+          ? `${count4k} scheduled in 4K`
+          : "No completed uploads yet"
+        : count4k > 0
+        ? `${count4k} of ${state.uploads.length} total in 4K`
+        : "Recorded in upload log";
 
     // 2. Videos scheduled
     $("kpiScheduled").textContent = formatNumber(scheduled.length);
-    $("kpiScheduledNote").textContent =
-      scheduled.length === 0 ? "No future publish dates" : "Scheduled in YouTube Studio";
+    if (scheduled.length === 0) {
+      $("kpiScheduledNote").textContent = "No future publish dates";
+    } else {
+      const nextSched = [...scheduled].sort(
+        (a, b) => new Date(a.publish_at).getTime() - new Date(b.publish_at).getTime()
+      )[0];
+      $("kpiScheduledNote").textContent = `Next: ${relativeTime(nextSched.publish_at)}`;
+    }
 
-    // 3. Pending in queue (honest source reporting)
+    // 3. Pending in queue
     const sourceMode = resolveSourceMode(
       state.repoVars.SOURCE_MODE || state.settings.source_mode,
       "auto"
     );
     const hasDriveSecret = state.secretNames ? state.secretNames.has("GDRIVE_FOLDER_ID") : true;
     if (sourceMode === "drive" || (sourceMode === "auto" && hasDriveSecret)) {
-      $("kpiPending").textContent = "—";
-      $("kpiPendingNote").textContent = "Drive queue (needs Drive OAuth)";
+      $("kpiPending").textContent = "Drive";
+      $("kpiPendingNote").textContent = "Managed via Google Drive folder";
     } else if (state.localQueueCount !== null) {
       $("kpiPending").textContent = formatNumber(state.localQueueCount);
       $("kpiPendingNote").textContent = "Files in local pending queue";
@@ -1069,7 +1385,7 @@
       $("kpiChannelsNote").textContent = "Secret check unavailable";
     }
 
-    // 5. Total subscribers (never fabricate)
+    // 5. Total subscribers
     const subsChannels = state.channels.filter(
       (c) => c.subs !== null && c.subs !== undefined && c.subs !== "" && Number.isFinite(Number(c.subs))
     );
@@ -1088,9 +1404,7 @@
     }
 
     // 6. Next auto-upload (IST)
-    const nextInfo = getNextAutoUploadInfo();
-    $("kpiNextUpload").textContent = nextInfo.shortLabel;
-    $("kpiNextUploadNote").textContent = `${nextInfo.label} (${nextInfo.countdown})`;
+    renderNextUploadMetric();
 
     // 7. Last workflow run
     const latest = state.runs[0];
@@ -1106,17 +1420,21 @@
           ? "badge-danger"
           : outcome === "cancelled"
           ? "badge-neutral"
-          : "badge-warn";
+          : "badge-blue";
       const label = outcome.replaceAll("_", " ");
       const capLabel = label.charAt(0).toUpperCase() + label.slice(1);
+      const dur = formatDuration(latest.created_at, latest.updated_at);
       const logUrl = safeUrl(latest.html_url);
-      $("kpiLastRun").innerHTML = `<span class="badge ${cls}">${esc(capLabel)}</span>`;
-      $("kpiLastRunNote").innerHTML = `${esc(relativeTime(latest.created_at))}${
+      $("kpiLastRun").innerHTML = `<span class="badge ${cls}"><span class="badge-dot" aria-hidden="true"></span>${esc(capLabel)}</span>`;
+      $("kpiLastRunNote").innerHTML = `${esc(relativeTime(latest.created_at))}${dur ? ` · ${esc(dur)}` : ""}${
         logUrl
           ? ` · <a class="text-link" style="min-height:auto" href="${esc(logUrl)}" target="_blank" rel="noopener noreferrer">Logs ${ICONS.ext}</a>`
           : ""
       }`;
     }
+
+    renderSyncTimestamp();
+    renderLiveBanner();
   }
 
   function renderChannels() {
@@ -1153,9 +1471,9 @@
             : `<span class="badge badge-neutral">Secret status unknown</span>`;
 
         const syncedText = ch.lastSyncedAt
-          ? `Last synced ${relativeTime(ch.lastSyncedAt)}`
+          ? `Synced ${relativeTime(ch.lastSyncedAt)}`
           : ch.connectedAt
-          ? `Connected ${relativeTime(ch.connectedAt)} (likes not synced)`
+          ? `Connected ${relativeTime(ch.connectedAt)}`
           : "Never synced";
 
         const viewsMissingTitle = ch.views === null || ch.views === undefined ? ` title="Reconnect to load views"` : "";
@@ -1163,6 +1481,8 @@
           ch.totalLikes === null || ch.totalLikes === undefined ? ` title="Reconnect to load total likes"` : "";
         const subsMissingTitle = ch.subs === null || ch.subs === undefined ? ` title="Reconnect to load subscribers"` : "";
         const vidsMissingTitle = ch.videos === null || ch.videos === undefined ? ` title="Reconnect to load video count"` : "";
+
+        const shortId = String(ch.id || "").length > 14 ? `${String(ch.id).slice(0, 10)}…` : String(ch.id || "");
 
         const refreshOrReconnectBtn = liveToken
           ? `<button type="button" class="btn btn-secondary btn-span-full" data-refresh-ch="${esc(ch.id)}" ${isRefreshing ? "disabled" : ""}>${
@@ -1180,7 +1500,7 @@
               <div class="channel-name" title="${esc(ch.name)}">${esc(ch.name)}</div>
               <span class="channel-handle">${esc(ch.handle || "YouTube channel")}</span>
             </div>
-            ${isActive ? `<span class="badge badge-accent">Active</span>` : ""}
+            ${isActive ? `<span class="badge badge-blue">Active</span>` : ""}
           </div>
 
           <div class="channel-stats-grid tabular">
@@ -1203,7 +1523,10 @@
           </div>
 
           <div class="channel-sync-row">
-            <span>${esc(syncedText)}</span>
+            <div class="channel-sync-meta">
+              <span>${esc(syncedText)}</span>
+              ${ch.id ? `<button type="button" class="channel-id-copy" data-copy-id="${esc(ch.id)}" title="Copy channel ID">${ICONS.copy}<span>${esc(shortId)}</span></button>` : ""}
+            </div>
             ${statusBadge}
           </div>
 
@@ -1231,6 +1554,9 @@
     grid.innerHTML = cards + addTile;
 
     $("gridAddChannelTile")?.addEventListener("click", () => startGoogleConnect());
+    grid.querySelectorAll("[data-copy-id]").forEach((btn) =>
+      btn.addEventListener("click", () => copyText(btn.dataset.copyId, "Channel ID copied."))
+    );
     grid.querySelectorAll("[data-open-settings]").forEach((btn) =>
       btn.addEventListener("click", () => {
         renderSettingsModal();
@@ -1263,6 +1589,8 @@
       btn.addEventListener("click", () => {
         const id = btn.dataset.removeCh;
         const name = btn.dataset.chName || "this channel";
+        $("confirmTitle").textContent = "Remove channel?";
+        $("confirmActionLabel").textContent = "Remove";
         $("confirmText").textContent = `Remove "${name}" from YT Studio? Your encrypted GitHub Secrets will not be changed.`;
         state.pendingConfirmFn = async () => {
           const prevChannels = state.channels.map((c) => ({ ...c }));
@@ -1304,9 +1632,35 @@
     return state.channels[0]?.name || "—";
   }
 
+  function updateSearchAffordances() {
+    const hasVal = Boolean($("searchInput").value.trim());
+    $("clearSearchBtn").classList.toggle("hidden", !hasVal);
+    $("searchKbd").classList.toggle("hidden", hasVal);
+  }
+
+  function sortVideos(list) {
+    const mode = state.videoSort;
+    const copy = [...list];
+    if (mode === "oldest") {
+      return copy.sort((a, b) => new Date(a.uploaded_at_utc || a.publish_at || 0).getTime() - new Date(b.uploaded_at_utc || b.publish_at || 0).getTime());
+    }
+    if (mode === "likes") {
+      return copy.sort((a, b) => {
+        const la = Number(findVideoStats(a.youtube_video_id)?.likes ?? -1);
+        const lb = Number(findVideoStats(b.youtube_video_id)?.likes ?? -1);
+        return lb - la;
+      });
+    }
+    if (mode === "title") {
+      return copy.sort((a, b) => String(a.title || a.filename || "").localeCompare(String(b.title || b.filename || "")));
+    }
+    // newest (default)
+    return copy.sort((a, b) => new Date(b.uploaded_at_utc || b.publish_at || 0).getTime() - new Date(a.uploaded_at_utc || a.publish_at || 0).getTime());
+  }
+
   function renderVideos() {
     const { uploaded, scheduled } = splitUploads();
-    const all = [...state.uploads].reverse();
+    const all = state.uploads;
 
     $("videosCountPill").textContent = String(all.length);
     $("tabCountAll").textContent = String(all.length);
@@ -1321,49 +1675,46 @@
 
     const sourceList =
       state.videoTab === "uploaded"
-        ? [...uploaded].reverse()
+        ? uploaded
         : state.videoTab === "scheduled"
-        ? [...scheduled].reverse()
+        ? scheduled
         : all;
 
     const q = state.search.trim().toLowerCase();
     const filtered = q
       ? sourceList.filter((u) =>
-          `${u.title || ""} ${u.filename || ""} ${findChannelName(u)} ${u.privacy_status || ""}`
+          `${u.title || ""} ${u.filename || ""} ${findChannelName(u)} ${u.privacy_status || ""} ${u.source || ""} ${u.output_resolution || ""}`
             .toLowerCase()
             .includes(q)
         )
       : sourceList;
 
+    const sorted = sortVideos(filtered);
+
     const wrap = $("videosContainer");
-    if (!filtered.length) {
+    if (!sorted.length) {
       wrap.innerHTML = q
         ? `
           <div class="empty-state">
             <div class="empty-icon">${ICONS.search}</div>
             <strong>No matching videos</strong>
-            <p>No videos match "${esc(state.search)}". Clear your search to see all entries.</p>
+            <p>No videos match "${esc(state.search)}". Clear your search to view all entries.</p>
             <button type="button" class="btn btn-secondary" id="clearVideoSearchBtn">Clear search</button>
           </div>`
         : `
           <div class="empty-state">
             <div class="empty-icon">${ICONS.video}</div>
             <strong>No ${state.videoTab === "all" ? "uploaded or scheduled" : state.videoTab} videos yet</strong>
-            <p>Videos uploaded through GitHub Actions will appear here automatically with thumbnails, status, and likes.</p>
+            <p>Videos uploaded through GitHub Actions will appear here automatically with 4K badges, thumbnails, and likes.</p>
           </div>`;
-      $("clearVideoSearchBtn")?.addEventListener("click", () => {
-        state.search = "";
-        $("searchInput").value = "";
-        renderVideos();
-        renderRuns();
-      });
+      $("clearVideoSearchBtn")?.addEventListener("click", clearSearch);
       return;
     }
 
     const now = Date.now();
     wrap.innerHTML = `
       <div class="video-list">
-        ${filtered
+        ${sorted
           .map((u) => {
             const vid = String(u.youtube_video_id || "").trim();
             const pubMs = u.publish_at ? new Date(u.publish_at).getTime() : NaN;
@@ -1378,6 +1729,22 @@
             const watchUrl = safeUrl(u.youtube_url || (vid ? `https://www.youtube.com/watch?v=${encodeURIComponent(vid)}` : ""));
             const channelName = findChannelName(u);
 
+            const outRes = parseResolution(u.output_resolution);
+            const srcRes = parseResolution(u.source_resolution);
+            const resBadge = outRes
+              ? outRes.is4k && srcRes && !srcRes.is4k
+                ? `<span class="badge badge-4k" title="${esc(srcRes.raw)} → ${esc(outRes.raw)}">${esc(srcRes.label)} → 4K</span>`
+                : outRes.is4k
+                ? `<span class="badge badge-4k" title="${esc(outRes.raw)}">4K</span>`
+                : `<span class="badge badge-neutral" title="${esc(outRes.raw)}">${esc(outRes.label)}</span>`
+              : "";
+            const privacyBadge = u.privacy_status
+              ? `<span class="badge badge-neutral">${esc(String(u.privacy_status).charAt(0).toUpperCase() + String(u.privacy_status).slice(1))}</span>`
+              : "";
+            const sourceBadge = u.source
+              ? `<span class="badge badge-blue">${esc(String(u.source).toUpperCase())}</span>`
+              : "";
+
             return `
             <article class="video-item">
               <div class="video-thumb">
@@ -1386,10 +1753,17 @@
                     ? `<img src="${esc(thumbUrl)}" alt="" loading="lazy" data-thumb-fallback="1" />`
                     : ICONS.video
                 }
+                ${outRes?.is4k ? `<span class="thumb-res-badge" aria-label="4K resolution">4K</span>` : ""}
               </div>
               <div class="video-body">
                 <div class="video-title-wrap">
                   <div class="video-title">${esc(u.title || u.filename || "Untitled video")}</div>
+                  <div class="video-badges-row">
+                    <span class="badge ${isScheduled ? "badge-blue" : "badge-ok"}">${isScheduled ? "Scheduled" : "Uploaded"}</span>
+                    ${resBadge}
+                    ${privacyBadge}
+                    ${sourceBadge}
+                  </div>
                 </div>
                 <div class="video-meta-grid tabular">
                   <div>
@@ -1406,10 +1780,10 @@
                   </div>
                 </div>
                 <div class="video-footer">
-                  <span class="badge ${isScheduled ? "badge-accent" : "badge-ok"}">${isScheduled ? "Scheduled" : "Uploaded"}</span>
                   ${
                     watchUrl
-                      ? `<a class="btn btn-secondary" href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer"><span>Open</span>${ICONS.ext}</a>`
+                      ? `<button type="button" class="icon-btn" style="width:38px;min-height:38px" data-copy-video="${esc(watchUrl)}" aria-label="Copy video URL" title="Copy YouTube link">${ICONS.copy}</button>
+                         <a class="btn btn-secondary btn-sm" href="${esc(watchUrl)}" target="_blank" rel="noopener noreferrer"><span>Open</span>${ICONS.ext}</a>`
                       : ""
                   }
                 </div>
@@ -1422,20 +1796,35 @@
     wrap.querySelectorAll("img[data-thumb-fallback]").forEach((img) => {
       img.addEventListener("error", () => {
         const parent = img.parentElement;
-        if (parent) parent.innerHTML = ICONS.video;
+        if (parent) {
+          const badge = parent.querySelector(".thumb-res-badge");
+          parent.innerHTML = ICONS.video + (badge ? badge.outerHTML : "");
+        }
       });
     });
+    wrap.querySelectorAll("[data-copy-video]").forEach((btn) =>
+      btn.addEventListener("click", () => copyText(btn.dataset.copyVideo, "YouTube link copied."))
+    );
   }
 
   function renderRuns() {
     const q = state.search.trim().toLowerCase();
+    const filterMode = state.runFilter;
+
+    let list = state.runs;
+    if (filterMode === "workflow_dispatch" || filterMode === "schedule") {
+      list = list.filter((r) => r.event === filterMode);
+    } else if (filterMode === "failure") {
+      list = list.filter((r) => String(r.conclusion || "").toLowerCase() === "failure");
+    }
+
     const filtered = q
-      ? state.runs.filter((r) =>
-          `${r.name || ""} ${r.event || ""} ${r.conclusion || r.status || ""} ${r.head_branch || ""}`
+      ? list.filter((r) =>
+          `${r.name || ""} ${r.event || ""} ${r.conclusion || r.status || ""} ${r.head_branch || ""} ${r.actor?.login || ""}`
             .toLowerCase()
             .includes(q)
         )
-      : state.runs;
+      : list;
 
     $("runsCountPill").textContent = String(state.runs.length);
     const wrap = $("runsContainer");
@@ -1444,8 +1833,8 @@
       wrap.innerHTML = `
         <div class="empty-state">
           <div class="empty-icon">${ICONS.activity}</div>
-          <strong>${q ? "No matching workflow runs" : "No workflow runs recorded yet"}</strong>
-          <p>${q ? "Clear your search to show all recent runs." : "Trigger a test run or wait for the daily 10:00 AM IST schedule."}</p>
+          <strong>${q || filterMode !== "all" ? "No matching workflow runs" : "No workflow runs recorded yet"}</strong>
+          <p>${q || filterMode !== "all" ? "Adjust your filter or search to display other runs." : "Trigger a test run or wait for the daily 10:00 AM IST schedule."}</p>
         </div>`;
       return;
     }
@@ -1453,8 +1842,9 @@
     wrap.innerHTML = `
       <div class="runs-list">
         ${filtered
-          .slice(0, 15)
+          .slice(0, 20)
           .map((r) => {
+            const active = isRunActive(r);
             const rawStatus = String(r.conclusion || r.status || "queued").toLowerCase();
             const cls =
               rawStatus === "success"
@@ -1463,29 +1853,76 @@
                 ? "badge-danger"
                 : rawStatus === "cancelled"
                 ? "badge-neutral"
-                : "badge-warn";
+                : "badge-blue";
             const statusText = rawStatus.replaceAll("_", " ");
             const capStatus = statusText.charAt(0).toUpperCase() + statusText.slice(1);
             const logUrl = safeUrl(r.html_url);
+            const dur = formatDuration(r.created_at, active ? null : r.updated_at);
+            const actor = r.actor?.login ? `@${r.actor.login}` : "";
+            const eventLabel = r.event === "schedule" ? "Scheduled" : r.event === "workflow_dispatch" ? "Manual" : r.event || "Run";
 
             return `
-            <article class="run-item">
+            <article class="run-item ${active ? "is-running" : ""}">
               <div class="run-main">
-                <div class="run-title">${esc(r.name || "Workflow run")}</div>
-                <div class="run-sub tabular">${esc(r.event || "manual")} · #${esc(r.run_number || "—")} · ${esc(r.head_branch || "main")} · ${esc(formatIst(r.created_at))}</div>
+                <div class="run-title-row">
+                  <div class="run-title">${esc(r.name || "Workflow run")}</div>
+                  <span class="badge ${r.event === "schedule" ? "badge-blue" : "badge-neutral"}">${esc(eventLabel)}</span>
+                </div>
+                <div class="run-sub tabular">
+                  #${esc(r.run_number || "—")} · ${esc(r.head_branch || "main")}${actor ? ` · ${esc(actor)}` : ""}${dur ? ` · ${esc(dur)}` : ""} · ${esc(formatIst(r.created_at))}
+                </div>
               </div>
               <div class="run-right">
-                <span class="badge ${cls}">${esc(capStatus)}</span>
-                ${
-                  logUrl
-                    ? `<a class="btn btn-secondary" href="${esc(logUrl)}" target="_blank" rel="noopener noreferrer"><span>Logs</span>${ICONS.ext}</a>`
-                    : ""
-                }
+                <span class="badge ${cls}"><span class="badge-dot" aria-hidden="true"></span>${esc(capStatus)}</span>
+                <div class="run-actions">
+                  ${
+                    active
+                      ? `<button type="button" class="btn btn-danger btn-sm" data-cancel-run="${esc(r.id)}" data-run-num="${esc(r.run_number || "")}">${ICONS.stop}<span>Cancel</span></button>`
+                      : rawStatus === "failure"
+                      ? `<button type="button" class="btn btn-secondary btn-sm" data-rerun-id="${esc(r.id)}">${ICONS.rotate}<span>Re-run</span></button>`
+                      : ""
+                  }
+                  ${
+                    logUrl
+                      ? `<a class="btn btn-secondary btn-sm" href="${esc(logUrl)}" target="_blank" rel="noopener noreferrer"><span>Logs</span>${ICONS.ext}</a>`
+                      : ""
+                  }
+                </div>
               </div>
             </article>`;
           })
           .join("")}
       </div>`;
+
+    wrap.querySelectorAll("[data-rerun-id]").forEach((btn) =>
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await rerunWorkflow(btn.dataset.rerunId);
+        } catch (err) {
+          if (!handleSessionError(err)) toast(`Re-run failed: ${err.message}`, "err");
+          btn.disabled = false;
+        }
+      })
+    );
+
+    wrap.querySelectorAll("[data-cancel-run]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const runId = btn.dataset.cancelRun;
+        const num = btn.dataset.runNum;
+        $("confirmTitle").textContent = "Cancel workflow run?";
+        $("confirmActionLabel").textContent = "Cancel run";
+        $("confirmText").textContent = `Request cancellation for workflow run${num ? ` #${num}` : ""}? Any video currently uploading may stop midway.`;
+        state.pendingConfirmFn = async () => {
+          try {
+            await cancelWorkflow(runId);
+          } catch (err) {
+            if (!handleSessionError(err)) toast(`Cancel failed: ${err.message}`, "err");
+          }
+        };
+        openModal("confirmModal");
+      })
+    );
   }
 
   function renderSettingsModal() {
@@ -1513,7 +1950,7 @@
             ${badge}
             ${
               cmd
-                ? `<button type="button" class="icon-btn" data-copy-cmd="${esc(cmd)}" aria-label="Copy command for ${esc(name)}">${ICONS.copy}</button>`
+                ? `<button type="button" class="icon-btn" style="width:36px;min-height:36px" data-copy-cmd="${esc(cmd)}" aria-label="Copy command for ${esc(name)}">${ICONS.copy}</button>`
                 : ""
             }
           </div>
@@ -1523,11 +1960,38 @@
 
     $("secretsList")
       .querySelectorAll("[data-copy-cmd]")
-      .forEach((btn) => btn.addEventListener("click", () => copyText(btn.dataset.copyCmd)));
+      .forEach((btn) => btn.addEventListener("click", () => copyText(btn.dataset.copyCmd, "CLI command copied.")));
 
+    const combined = {
+      ...state.settings,
+      ...state.repoVars
+    };
+    const displayKeys = [
+      "SOURCE_MODE",
+      "UPSCALE_4K",
+      "UPSCALE_PRESET",
+      "UPSCALE_CRF",
+      "DRIVE_REPLACE_ORIGINAL",
+      "TIMEZONE",
+      "YT_PRIVACY_STATUS",
+      "DAILY_LIMIT"
+    ];
     const entries = Object.entries(state.repoVars);
-    $("varsWrap").innerHTML = entries.length
-      ? entries.map(([k, v]) => `<span class="badge badge-neutral" style="font-family:var(--mono)">${esc(k)}=${esc(v)}</span>`).join("")
+    const pills = entries.length
+      ? entries.map(([k, v]) => `<span class="badge badge-blue" style="font-family:var(--font-mono)">${esc(k)}=${esc(v)}</span>`)
+      : [];
+
+    if (!pills.length && Object.keys(combined).length) {
+      displayKeys.forEach((k) => {
+        const lower = k.toLowerCase();
+        if (state.settings[lower] !== undefined) {
+          pills.push(`<span class="badge badge-neutral" style="font-family:var(--font-mono)">${esc(lower)}=${esc(state.settings[lower])}</span>`);
+        }
+      });
+    }
+
+    $("varsWrap").innerHTML = pills.length
+      ? pills.join("")
       : `<span class="field-hint">No repository variables returned (needs Variables read permission).</span>`;
   }
 
@@ -1547,8 +2011,33 @@
     }
   }
 
+  function updateUploadSourceFields() {
+    const src = $("uploadSourceSelect").value;
+    $("uploadUrlField").classList.toggle("hidden", src !== "url");
+    $("uploadFolderField").classList.toggle("hidden", src !== "drive" && src !== "auto");
+  }
+
+  function updatePublishAtHint() {
+    const val = $("uploadPublishAtInput").value;
+    const hint = $("uploadPublishAtHint");
+    if (!val) {
+      hint.innerHTML = `Formatted as ISO-8601 with <code>+05:30</code> (Asia/Kolkata) timezone.`;
+      return;
+    }
+    const iso = datetimeLocalToIstIso(val);
+    hint.innerHTML = iso ? `Will send <code>${esc(iso)}</code> to GitHub Actions.` : `Enter a valid date and time.`;
+  }
+
   function updateDispatchLabel() {
     $("dispatchBtnLabel").textContent = $("uploadDryRunCheck").checked ? "Start test run" : "Dispatch upload";
+  }
+
+  function clearSearch() {
+    state.search = "";
+    $("searchInput").value = "";
+    updateSearchAffordances();
+    renderVideos();
+    renderRuns();
   }
 
   function renderAll() {
@@ -1561,6 +2050,18 @@
 
   /* ---------- Event Wiring ---------- */
   function bindEvents() {
+    // Online / offline listeners
+    window.addEventListener("online", () => {
+      updateOfflineBanner();
+      toast("Connection restored.", "ok");
+    });
+    window.addEventListener("offline", updateOfflineBanner);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && state.token && state.runs.some(isRunActive)) {
+        refreshRunsOnly();
+      }
+    });
+
     // Theme toggles
     const toggleTheme = () => applyTheme(state.theme === "dark" ? "light" : "dark");
     $("gateThemeBtn").addEventListener("click", toggleTheme);
@@ -1585,18 +2086,33 @@
       });
     });
 
+    // Global keyboard handling: Escape, /, and Modal Focus Trap
     window.addEventListener("keydown", (e) => {
+      const openModalEl = document.querySelector(".modal-backdrop:not(.hidden)");
       if (e.key === "Escape") {
-        closeAllModals();
+        if (openModalEl) closeAllModals();
         return;
       }
-      const modalOpen = Boolean(document.querySelector(".modal-backdrop:not(.hidden)"));
+      if (e.key === "Tab" && openModalEl) {
+        const focusables = getFocusableElements(openModalEl);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+        return;
+      }
       if (
         e.key === "/" &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
-        !modalOpen &&
+        !openModalEl &&
         !$("appView").classList.contains("hidden") &&
         !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName || "")
       ) {
@@ -1654,8 +2170,8 @@
     // Sign out
     $("signOutBtn").addEventListener("click", () => performSignOut());
 
-    // Sync button (GitHub + any channels with live Google access token)
-    $("syncBtn").addEventListener("click", async () => {
+    // Sync button & retry button
+    const doFullSync = async () => {
       const ico = $("syncIcon");
       ico.classList.add("is-spinning");
       $("syncBtn").disabled = true;
@@ -1671,24 +2187,30 @@
         renderAll();
         const expired = state.channels.some((ch) => !hasLiveGoogleToken(ch.id));
         if (!refreshedAny && expired && state.channels.length) {
-          toast("GitHub synced. Saved YouTube values shown — reconnect a channel to refresh likes.", "info");
+          toast("GitHub synced. Saved YouTube stats shown — reconnect a channel to refresh likes.", "info");
         } else {
           toast("Synced latest data.", "ok");
         }
       } catch (err) {
-        if (!handleSessionError(err)) toast(`Sync failed: ${err.message}`, "err");
+        if (!handleSessionError(err)) {
+          showSyncError(`Sync failed: ${err.message}`);
+          toast(`Sync failed: ${err.message}`, "err");
+        }
       } finally {
         ico.classList.remove("is-spinning");
         $("syncBtn").disabled = false;
       }
-    });
+    };
+    $("syncBtn").addEventListener("click", doFullSync);
+    $("retrySyncBtn").addEventListener("click", doFullSync);
 
     // Settings modal
     $("settingsBtn").addEventListener("click", () => {
       renderSettingsModal();
       openModal("settingsModal");
     });
-    $("copyOriginBtn").addEventListener("click", () => copyText(ORIGIN_URL));
+    $("copyOriginBtn").addEventListener("click", () => copyText(ORIGIN_URL, "Authorized origin copied."));
+    $("exportDiagBtn").addEventListener("click", exportDiagnostics);
     $("settingsForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const raw = $("googleClientIdInput").value.trim();
@@ -1722,7 +2244,7 @@
       startGoogleConnect(check.value);
     });
 
-    // Confirm remove modal
+    // Confirm modal
     $("confirmActionBtn").addEventListener("click", async () => {
       const fn = state.pendingConfirmFn;
       if (typeof fn !== "function") {
@@ -1741,18 +2263,28 @@
       }
     });
 
-    // Videos tabs & search
+    // Videos tabs, sort, search & clear
     document.querySelectorAll(".seg-btn").forEach((btn) =>
       btn.addEventListener("click", () => {
         state.videoTab = btn.dataset.tab;
         renderVideos();
       })
     );
+    $("videoSortSelect").addEventListener("change", (e) => {
+      state.videoSort = e.target.value;
+      renderVideos();
+    });
+    $("runFilterSelect").addEventListener("change", (e) => {
+      state.runFilter = e.target.value;
+      renderRuns();
+    });
     $("searchInput").addEventListener("input", (e) => {
       state.search = e.target.value;
+      updateSearchAffordances();
       renderVideos();
       renderRuns();
     });
+    $("clearSearchBtn").addEventListener("click", clearSearch);
 
     // Quick Test run
     $("dryRunBtn").addEventListener("click", async () => {
@@ -1761,6 +2293,7 @@
         await dispatchWorkflow({
           workspaceId: state.activeChannelId,
           source: resolveSourceMode(state.repoVars.SOURCE_MODE, "auto"),
+          upscale4k: true,
           unlimited: false,
           dryRun: true,
           force: false
@@ -1777,19 +2310,38 @@
       renderUploadModalOptions();
       const defaultSource = resolveSourceMode(state.repoVars.SOURCE_MODE, "drive");
       $("uploadSourceSelect").value = defaultSource;
-      $("uploadUrlField").classList.toggle("hidden", defaultSource !== "url");
+      updateUploadSourceFields();
       $("uploadVideoUrlInput").value = "";
+      $("uploadFolderIdInput").value = "";
+      $("uploadPublishAtInput").value = "";
+      updatePublishAtHint();
       $("uploadTitleInput").value = "";
       $("uploadPrivacySelect").value = "";
+      $("uploadUpscale4kCheck").checked = true;
       $("uploadUnlimitedCheck").checked = true;
       $("uploadDryRunCheck").checked = false;
       $("uploadForceCheck").checked = false;
       updateDispatchLabel();
       openModal("uploadModal");
     });
-    $("uploadSourceSelect").addEventListener("change", (e) => {
-      $("uploadUrlField").classList.toggle("hidden", e.target.value !== "url");
-    });
+    $("uploadSourceSelect").addEventListener("change", updateUploadSourceFields);
+    $("uploadPublishAtInput").addEventListener("input", updatePublishAtHint);
+    document.querySelectorAll("[data-schedule-preset]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.schedulePreset;
+        if (mode === "clear") {
+          $("uploadPublishAtInput").value = "";
+        } else if (mode === "plus2h") {
+          const d = new Date(Date.now() + 2 * 60 * 60 * 1000);
+          $("uploadPublishAtInput").value = getIstParts(d);
+        } else if (mode === "tomorrow10") {
+          const tmrw = new Date(Date.now() + 24 * 60 * 60 * 1000);
+          const datePart = getIstParts(tmrw).slice(0, 10);
+          $("uploadPublishAtInput").value = `${datePart}T10:00`;
+        }
+        updatePublishAtHint();
+      })
+    );
     $("uploadDryRunCheck").addEventListener("change", updateDispatchLabel);
 
     $("uploadForm").addEventListener("submit", async (e) => {
@@ -1800,6 +2352,14 @@
         toast("Enter a valid http:// or https:// video URL.", "err");
         return;
       }
+      const publishRaw = $("uploadPublishAtInput").value;
+      const publishAt = publishRaw ? datetimeLocalToIstIso(publishRaw) : "";
+      if (publishRaw && !publishAt) {
+        toast("Enter a valid schedule date and time.", "err");
+        return;
+      }
+      const folderId = source === "drive" || source === "auto" ? $("uploadFolderIdInput").value.trim() : "";
+
       $("dispatchSubmitBtn").disabled = true;
       $("dispatchSpinner").classList.remove("hidden");
       try {
@@ -1807,8 +2367,11 @@
           workspaceId: $("uploadWorkspaceSelect").value || state.activeChannelId,
           source,
           videoUrl,
+          folderId,
           title: $("uploadTitleInput").value.trim(),
           privacyStatus: $("uploadPrivacySelect").value,
+          publishAt,
+          upscale4k: $("uploadUpscale4kCheck").checked,
           unlimited: $("uploadUnlimitedCheck").checked,
           dryRun: $("uploadDryRunCheck").checked,
           force: $("uploadForceCheck").checked
@@ -1826,13 +2389,15 @@
   /* ---------- Boot ---------- */
   async function init() {
     applyTheme(state.theme);
+    updateOfflineBanner();
     $("rememberTokenCheck").checked = state.rememberToken;
     bindEvents();
 
     if (state.token) {
+      showApp();
+      renderSkeletons();
       try {
         await loadFromGitHub();
-        showApp();
         renderAll();
       } catch (err) {
         if (err && err.status === 401) {
