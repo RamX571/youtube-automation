@@ -1,4 +1,37 @@
 {
   "version": 1,
-  "uploads": []
+  "uploads": [
+    {
+      "source": "drive",
+      "source_id": "gdrive:1NRYCE5QjpBvdwykmijEsOSScaAF2QaaY",
+      "filename": "gas_geyser_short_1080p_fixed.mp4",
+      "sha256": "6e15c92749efb7e631a9b66424ee1d1b79521d03250f11ce9634ffc5c31fe033",
+      "youtube_video_id": "rLhVva7QdcE",
+      "youtube_url": "https://www.youtube.com/watch?v=rLhVva7QdcE",
+      "title": "Band Bathroom Mein Gas Geyser = Silent Killer? Real Bengaluru & Delhi Cases! #shorts",
+      "privacy_status": "private",
+      "publish_at": "2026-12-27T12:15:00Z",
+      "uploaded_at_utc": "2026-12-27T04:29:12Z",
+      "workspace_id": "UCLIATNorMltsja2yGkeu-5A",
+      "channel_name": "Que Doc",
+      "source_resolution": "2160x3840",
+      "output_resolution": "2160x3840"
+    },
+    {
+      "source": "drive",
+      "source_id": "gdrive:1tRL45_OWB_GZfygSx2mBEx2HH4uB78fE",
+      "filename": "danger_triangle_short_playable.mp4",
+      "sha256": "843607ac231ff426c5a0f1e7451d695123dd12146b1a7571543c6de5a901d5c8",
+      "youtube_video_id": "6HuY3F3fde8",
+      "youtube_url": "https://www.youtube.com/watch?v=6HuY3F3fde8",
+      "title": "Naak Ke Paas Pimple Phodna Kyu Khatarnak Hai? Danger Triangle Real Cases! #shorts",
+      "privacy_status": "private",
+      "publish_at": "2026-12-28T12:15:00Z",
+      "uploaded_at_utc": "2026-12-27T04:29:56Z",
+      "workspace_id": "UCLIATNorMltsja2yGkeu-5A",
+      "channel_name": "Que Doc",
+      "source_resolution": "2160x3840",
+      "output_resolution": "2160x3840"
+    }
+  ]
 }
