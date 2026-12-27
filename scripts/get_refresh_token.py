@@ -21,12 +21,15 @@ YOUTUBE_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
 ]
+YOUTUBE_FORCE_SSL_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 DRIVE_READ_WRITE_SCOPE = "https://www.googleapis.com/auth/drive"
 DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 
 
-def build_scopes(drive_mode: str) -> list[str]:
+def build_scopes(drive_mode: str, *, include_comments: bool = False) -> list[str]:
     scopes = list(YOUTUBE_SCOPES)
+    if include_comments:
+        scopes.append(YOUTUBE_FORCE_SSL_SCOPE)
     if drive_mode == "rw":
         scopes.append(DRIVE_READ_WRITE_SCOPE)
     elif drive_mode == "ro":
@@ -36,7 +39,7 @@ def build_scopes(drive_mode: str) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Generate a Google OAuth 2.0 refresh token for YouTube (+ optional Drive)."
+        description="Generate a Google OAuth 2.0 refresh token for YouTube (+ optional Drive & comment replies)."
     )
     parser.add_argument(
         "--client-secrets",
@@ -53,6 +56,12 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--comments",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Include youtube.force-ssl scope for reading and replying to comments (default: enabled).",
+    )
+    parser.add_argument(
         "--no-browser",
         action="store_true",
         help="Print the authorization URL instead of trying to auto-open a browser.",
@@ -61,7 +70,7 @@ def main() -> int:
 
     from google_auth_oauthlib.flow import InstalledAppFlow
 
-    scopes = build_scopes(args.drive)
+    scopes = build_scopes(args.drive, include_comments=args.comments)
     print("Requesting OAuth scopes:")
     for scope in scopes:
         print(f"  - {scope}")

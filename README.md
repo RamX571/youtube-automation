@@ -116,6 +116,24 @@ Optional Repository Variables: `UPSCALE_4K` (`true`/`false`), `UPSCALE_PRESET` (
 
 ---
 
+## Comment Auto-Reply Bot (Gemini API, Every 5 Min)
+
+`.github/workflows/comment-auto-reply.yml` har **5 minute** (GitHub Actions ka minimum cron) mein naye comments check karta hai aur **Gemini API** (`gemini-3.5-flash-lite`) se friendly, human-tone reply deta hai:
+- **Exact language match**: English → English, Hinglish → Hinglish (Roman script), Hindi → Hindi (Devanagari).
+- **Spam & duplicate safety**: Links/promos, apne channel ke comments, pehle se replied threads, aur 48 ghante se purane comments skip karta hai.
+- **Privacy**: Public repo ke `state/replied_comments.json` mein sirf comment ID, video ID, status, language, aur timestamp save hota hai (koi name ya comment text nahi).
+
+**One-time setup (comment reply chalu karne ke liye):**
+1. Google AI Studio se ek `GEMINI_API_KEY` banayein aur **Settings → Secrets and variables → Actions** mein `GEMINI_API_KEY` secret add karein.
+2. Apne active channel ka refresh token **`youtube.force-ssl`** scope ke saath dubara generate karein (reply post karne ke liye zaroori):
+   ```bash
+   python3 scripts/get_refresh_token.py --client-secrets path/to/client_secret.json --comments
+   ```
+   aur repo secret (`YT_REFRESH_TOKEN` ya `YT_REFRESH_TOKEN_2`) update karein.
+3. Optional test: **Actions → YouTube Comment Auto-Reply → Run workflow** (`dry_run: true`).
+
+---
+
 ## Local Tests & Verification
 
 ```bash
