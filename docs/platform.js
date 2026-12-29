@@ -44,6 +44,7 @@ export function model({ channels, workspaces, settings, uploaded }) {
           id: w.youtube.channelId,
           name: w.youtube.channelName,
           handle: w.youtube.channelHandle,
+          avatar: w.youtube.avatar,
         }));
   const videos = list(uploaded?.uploads).map((v) => {
     const id = String(v.youtube_video_id || "");
@@ -55,10 +56,12 @@ export function model({ channels, workspaces, settings, uploaded }) {
       ["short", "shorts"].includes(format) ||
       (!format && /(?:#shorts?\b|\bshorts?[_.])/i.test([v.title, v.filename].join(" ")));
     const resolution = String(v.output_resolution || "");
-    const channel = entries.find((c) => c.id === v.workspace_id);
+    // Older upload records may reference a workspace instead of its channel.
+    const mapped = ws.find((w) => w.id === v.workspace_id)?.youtube?.channelId;
+    const channel = entries.find((c) => c.id === v.workspace_id) || entries.find((c) => c.id === mapped);
     return {
       id,
-      key: v.workspace_id,
+      key: channel?.id || v.workspace_id,
       name: v.channel_name || channel?.name || "—",
       title: v.title || v.filename || id || "Untitled",
       time: published || recorded,
@@ -85,6 +88,10 @@ export function model({ channels, workspaces, settings, uploaded }) {
       id: c.id,
       name: String(c.name || c.handle || c.id || "—"),
       handle: c.handle,
+      avatar:
+        safeLink(c.avatar, "yt3.ggpht.com") ||
+        safeLink(c.avatar, "yt3.googleusercontent.com") ||
+        safeLink(c.avatar, "lh3.googleusercontent.com"),
       url: /^UC[\w-]{22}$/.test(c.id) ? "https://www.youtube.com/channel/" + c.id : "",
       audience: num(c.subs),
       uploaded: count(c.id, "Uploaded"),
