@@ -1,23 +1,7 @@
 {
   "version": 1,
-  "activeChannelId": "UCLIATNorMltsja2yGkeu-5A",
+  "activeChannelId": "UCQm4YN8UaB8kVqFa3TsTOqw",
   "channels": [
-    {
-      "id": "UCLIATNorMltsja2yGkeu-5A",
-      "name": "Que Doc",
-      "handle": "@quedoc-x7e",
-      "avatar": "https://yt3.ggpht.com/mKvbKchzYQdmPhK6SDT-vR1jO6wnD_q-A-SUwYlmzVhXhVMY5kz4GDC-wr2JqqZdqrjC6Fd7Sw=s240-c-k-c0x00ffffff-no-rj",
-      "subs": "253",
-      "videos": "3",
-      "privacy": "private",
-      "refreshTokenSecret": "YT_REFRESH_TOKEN_2",
-      "connectedVia": "Gmail OAuth",
-      "connectedAt": "2026-12-26T07:00:30.689Z",
-      "lastSyncedAt": "2026-12-30T06:38:16Z",
-      "views": "65037",
-      "uploadsPlaylistId": "UULIATNorMltsja2yGkeu-5A",
-      "authStatus": "ok"
-    },
     {
       "id": "UCQm4YN8UaB8kVqFa3TsTOqw",
       "name": "Doc Verse",
