@@ -657,7 +657,7 @@ function library(d) {
     });
   const options = (all, options) => [["", all], ...options.map((v) => [v, v])];
   const accounts = new Map(d.accounts.map((a) => [a.key, a.name]));
-  for (const v of d.videos) if (v.key && !accounts.has(v.key)) accounts.set(v.key, v.name);
+  if (filters.account && !accounts.has(filters.account)) filters.account = "";
   const toolbar = el(
     "div",
     "filters",

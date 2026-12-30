@@ -881,6 +881,64 @@ class TestChannelSyncAndMultiChannel(unittest.TestCase):
         self.assertEqual(state.uploads_on_date("Asia/Kolkata", now_utc=now, workspace_id="UC_A"), 1)
         self.assertEqual(state.uploads_on_date("Asia/Kolkata", now_utc=now, workspace_id="UC_C"), 0)
 
+    def test_sync_purges_deleted_and_orphaned_channel_uploads(self) -> None:
+        from src.channel_sync import sync_channels
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            st = root / "state"
+            cfg.mkdir()
+            st.mkdir()
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_DEL_1",
+                    "channels": [
+                        {"id": "UC_DEL_1", "name": "Deleted Ch", "refreshTokenSecret": "YT_REFRESH_TOKEN"},
+                        {"id": "UC_LIVE_2", "name": "Live Ch", "refreshTokenSecret": "YT_REFRESH_TOKEN_2"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            (st / "uploaded.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "uploads": [
+                        {"workspace_id": "UC_DEL_1", "youtube_video_id": "delVid1", "title": "Gone 1"},
+                        {"workspace_id": "UC_ORPHAN_9", "youtube_video_id": "orpVid9", "title": "Orphan 9"},
+                        {"workspace_id": "UC_LIVE_2", "youtube_video_id": "liveVid2", "title": "Keep Me"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            env = {
+                "YT_CLIENT_ID": "cid",
+                "YT_CLIENT_SECRET": "csec",
+                "YT_REFRESH_TOKEN": "tok1",
+                "YT_REFRESH_TOKEN_2": "tok2",
+            }
+            live_item = {
+                "id": "UC_LIVE_2",
+                "snippet": {"title": "Live Ch", "customUrl": "@live2"},
+                "statistics": {"subscriberCount": "10", "videoCount": "1", "viewCount": "50"},
+            }
+            clients = {
+                "tok1": self._make_fake_yt(mine_items=[], id_items=[live_item]),
+                "tok2": self._make_fake_yt(mine_items=[live_item], id_items=[live_item]),
+            }
+            report = sync_channels(
+                root,
+                env=env,
+                credentials_factory=lambda **kw: env[kw["refresh_token_key"]],
+                youtube_client_factory=lambda tok: clients[tok],
+                now_iso="2026-12-30T00:00:00Z",
+            )
+            self.assertEqual([r["id"] for r in report.removed], ["UC_DEL_1"])
+            self.assertEqual(report.purged_uploads, 2)
+            remaining = json.loads((st / "uploaded.json").read_text(encoding="utf-8"))["uploads"]
+            self.assertEqual([u["youtube_video_id"] for u in remaining], ["liveVid2"])
+
 
 if __name__ == "__main__":
     unittest.main()

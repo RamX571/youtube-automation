@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"Channel sync done | total={report.total_channels} | added={len(report.added)} "
             f"| updated={len(report.updated)} | removed={len(report.removed)} "
-            f"| revoked={len(report.revoked)} | changed={report.changed}"
+            f"| purged_uploads={report.purged_uploads} | revoked={len(report.revoked)} | changed={report.changed}"
         )
         for item in report.removed:
             print(f"  REMOVED: {item['name']} ({item['id']}) — {item['reason']}")

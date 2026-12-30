@@ -80,6 +80,7 @@
     channelsSha: null,
     channelsParseFailed: false,
     uploads: [],
+    uploadsSha: null,
     runs: [],
     localQueueCount: null,
     localQueueError: "",
@@ -704,11 +705,13 @@
     }
 
     // Uploads / scheduled entries
+    state.uploadsSha = null;
     if (uploadsRes.status === "fulfilled" && uploadsRes.value.encoding === "base64") {
       try {
         const parsed = JSON.parse(b64DecodeUtf8(uploadsRes.value.content));
         state.uploads =
           isPlainObject(parsed) && Array.isArray(parsed.uploads) ? parsed.uploads.filter(isPlainObject) : [];
+        state.uploadsSha = uploadsRes.value.sha || null;
       } catch {
         state.uploads = [];
       }
@@ -798,6 +801,51 @@
         toast("Channels changed on GitHub. Syncing latest copy — please try again.", "err");
         loadFromGitHub().then(renderAll).catch(() => {});
       }
+      throw err;
+    }
+  }
+
+  function getActiveUploads() {
+    if (!state.channels.length) return [];
+    const activeIds = new Set(state.channels.map((c) => String(c.id || "").trim()).filter(Boolean));
+    return state.uploads.filter((u) => {
+      const wid = String(u.workspace_id || "").trim();
+      return !wid || activeIds.has(wid);
+    });
+  }
+
+  async function saveUploadsToGitHub(commitMsg) {
+    if (!state.uploadsSha) return;
+    const payload = {
+      version: 1,
+      uploads: state.uploads
+    };
+    const res = await gh(`/repos/${OWNER}/${REPO}/contents/state/uploaded.json`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        message: commitMsg,
+        content: b64EncodeUtf8(JSON.stringify(payload, null, 2) + "\n"),
+        sha: state.uploadsSha,
+        branch: BRANCH
+      })
+    });
+    if (res && res.content && res.content.sha) state.uploadsSha = res.content.sha;
+  }
+
+  async function purgeUploadsForChannelIds(removedIds, commitMsg) {
+    const idSet = new Set([...removedIds].map((id) => String(id || "").trim()).filter(Boolean));
+    if (!idSet.size) return 0;
+    const prevUploads = state.uploads.slice();
+    const nextUploads = state.uploads.filter((u) => !idSet.has(String(u.workspace_id || "").trim()));
+    const removedCount = prevUploads.length - nextUploads.length;
+    if (!removedCount) return 0;
+    state.uploads = nextUploads;
+    try {
+      await saveUploadsToGitHub(commitMsg);
+      return removedCount;
+    } catch (err) {
+      state.uploads = prevUploads;
       throw err;
     }
   }
@@ -939,9 +987,15 @@
         ? `chore: prune ${deleted.length} deleted YouTube channel(s)`
         : "chore: sync YouTube channel stats and likes";
       await saveChannelsToGitHub(msg);
+      if (deleted.length) {
+        await purgeUploadsForChannelIds(
+          deleted.map((c) => c.id),
+          `chore: purge uploads for ${deleted.length} deleted channel(s)`
+        ).catch(() => {});
+      }
       renderAll();
       if (deleted.length) {
-        toast(`Removed deleted channel(s): ${deleted.map((c) => c.name || c.id).join(", ")}.`, "info");
+        toast(`Removed deleted channel(s) and cleared their data: ${deleted.map((c) => c.name || c.id).join(", ")}.`, "info");
       } else {
         toast("Channel stats and total likes updated.", "ok");
       }
@@ -954,8 +1008,12 @@
         if (state.activeChannelId === channelId) state.activeChannelId = state.channels[0]?.id || "";
         try {
           await saveChannelsToGitHub(`chore: remove deleted YouTube channel ${gone?.name || channelId}`);
+          await purgeUploadsForChannelIds(
+            [channelId],
+            `chore: purge uploads for deleted channel ${gone?.name || channelId}`
+          ).catch(() => {});
           renderAll();
-          toast(`Removed deleted channel "${gone?.name || channelId}".`, "info");
+          toast(`Removed deleted channel "${gone?.name || channelId}" and cleared its data.`, "info");
           return true;
         } catch (saveErr) {
           state.channels = prevChannels;
@@ -1286,10 +1344,10 @@
         refreshTokenSecret: c.refreshTokenSecret
       })),
       uploadsSummary: {
-        total: state.uploads.length,
+        total: getActiveUploads().length,
         uploaded: uploaded.length,
         scheduled: scheduled.length,
-        upscaledOr4k: state.uploads.filter((u) => parseResolution(u.output_resolution)?.is4k).length
+        upscaledOr4k: getActiveUploads().filter((u) => parseResolution(u.output_resolution)?.is4k).length
       },
       configuredSecretNames: state.secretNames ? [...state.secretNames].sort() : "unavailable",
       repoVariables: state.repoVars,
@@ -1500,7 +1558,7 @@
     const now = Date.now();
     const uploaded = [];
     const scheduled = [];
-    state.uploads.forEach((u) => {
+    getActiveUploads().forEach((u) => {
       const pubMs = u.publish_at ? new Date(u.publish_at).getTime() : NaN;
       if (Number.isFinite(pubMs) && pubMs > now) scheduled.push(u);
       else uploaded.push(u);
@@ -1515,8 +1573,9 @@
   }
 
   function renderHomeMetrics() {
+    const activeUploads = getActiveUploads();
     const { uploaded, scheduled } = splitUploads();
-    const count4k = state.uploads.filter((u) => parseResolution(u.output_resolution)?.is4k).length;
+    const count4k = activeUploads.filter((u) => parseResolution(u.output_resolution)?.is4k).length;
 
     // 1. Videos uploaded
     $("kpiUploaded").textContent = formatNumber(uploaded.length);
@@ -1526,7 +1585,7 @@
           ? `${count4k} scheduled in 4K`
           : "No completed uploads yet"
         : count4k > 0
-        ? `${count4k} of ${state.uploads.length} total in 4K`
+        ? `${count4k} of ${activeUploads.length} total in 4K`
         : "Recorded in upload log";
 
     // 2. Videos scheduled
@@ -1778,9 +1837,9 @@
       btn.addEventListener("click", () => {
         const id = btn.dataset.removeCh;
         const name = btn.dataset.chName || "this channel";
-        $("confirmTitle").textContent = "Remove channel?";
-        $("confirmActionLabel").textContent = "Remove";
-        $("confirmText").textContent = `Remove "${name}" from YT Studio? Your encrypted GitHub Secrets will not be changed.`;
+        $("confirmTitle").textContent = "Remove channel & clear data?";
+        $("confirmActionLabel").textContent = "Remove & clear";
+        $("confirmText").textContent = `Remove "${name}" and delete all of its uploaded/scheduled video data from the dashboard and logs? Your encrypted GitHub Secrets will not be changed.`;
         state.pendingConfirmFn = async () => {
           const prevChannels = state.channels.map((c) => ({ ...c }));
           const prevActive = state.activeChannelId;
@@ -1789,8 +1848,12 @@
           if (state.activeChannelId === id) state.activeChannelId = state.channels[0]?.id || "";
           try {
             await saveChannelsToGitHub(`chore: remove channel ${name}`);
+            await purgeUploadsForChannelIds(
+              [id],
+              `chore: purge uploads for removed channel ${name}`
+            ).catch(() => {});
             renderAll();
-            toast(`Removed ${name}.`, "ok");
+            toast(`Removed ${name} and cleared all its data.`, "ok");
           } catch (err) {
             state.channels = prevChannels;
             state.activeChannelId = prevActive;
@@ -1849,7 +1912,7 @@
 
   function renderVideos() {
     const { uploaded, scheduled } = splitUploads();
-    const all = state.uploads;
+    const all = getActiveUploads();
 
     $("videosCountPill").textContent = String(all.length);
     $("tabCountAll").textContent = String(all.length);

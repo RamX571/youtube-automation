@@ -46,6 +46,7 @@ class SyncReport:
     changed: bool = False
     active_channel_id: str = ""
     total_channels: int = 0
+    purged_uploads: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -57,6 +58,7 @@ class SyncReport:
             "changed": self.changed,
             "activeChannelId": self.active_channel_id,
             "totalChannels": self.total_channels,
+            "purgedUploads": self.purged_uploads,
         }
 
 
@@ -439,4 +441,84 @@ def sync_channels(
     elif dry_run and changed:
         logger.info("[DRY RUN] Would update %s (channels=%d, removed=%d, added=%d).", channels_path, len(new_channels), len(report.removed), len(report.added))
 
+    removed_id_set = {r["id"] for r in report.removed if r.get("id")}
+    # Also clean orphaned UC... upload records only when sync completed cleanly with no API errors.
+    purged = purge_deleted_channel_uploads(
+        repo_root,
+        removed_ids=removed_id_set,
+        valid_channel_ids=valid_ids,
+        purge_orphans=not report.errors,
+        dry_run=dry_run,
+    )
+    report.purged_uploads = purged
+    if purged > 0:
+        report.changed = True
+
     return report
+
+
+def purge_deleted_channel_uploads(
+    repo_root: Path,
+    removed_ids: set[str],
+    *,
+    valid_channel_ids: set[str] | None = None,
+    purge_orphans: bool = False,
+    dry_run: bool = False,
+) -> int:
+    """Remove upload records from state/uploaded.json belonging to deleted/orphaned channels."""
+    state_path = repo_root / "state" / "uploaded.json"
+    if not state_path.exists():
+        return 0
+    if not removed_ids and not (purge_orphans and valid_channel_ids is not None):
+        return 0
+
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return 0
+    if not isinstance(raw, dict) or not isinstance(raw.get("uploads"), list):
+        return 0
+
+    uploads = raw["uploads"]
+    kept: list[Any] = []
+    removed_count = 0
+
+    for entry in uploads:
+        if not isinstance(entry, dict):
+            kept.append(entry)
+            continue
+        wid = str(entry.get("workspace_id") or "").strip()
+        is_deleted = bool(wid and wid in removed_ids)
+        is_orphan = bool(
+            purge_orphans
+            and valid_channel_ids is not None
+            and wid
+            and wid.startswith("UC")
+            and wid not in valid_channel_ids
+        )
+        if is_deleted or is_orphan:
+            removed_count += 1
+            continue
+        kept.append(entry)
+
+    if removed_count == 0:
+        return 0
+
+    if dry_run:
+        logger.info("[DRY RUN] Would purge %d upload record(s) for deleted channel(s) from %s.", removed_count, state_path)
+        return removed_count
+
+    payload = dict(raw)
+    payload["uploads"] = kept
+    fd, tmp_name = tempfile.mkstemp(prefix=".uploaded-", suffix=".json", dir=str(state_path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+        os.replace(tmp_name, state_path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+    logger.info("Purged %d upload record(s) for deleted channel(s) from %s.", removed_count, state_path)
+    return removed_count

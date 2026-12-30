@@ -47,7 +47,8 @@ export function model({ channels, workspaces, settings, uploaded }) {
           handle: w.youtube.channelHandle,
           avatar: w.youtube.avatar,
         }));
-  const videos = list(uploaded?.uploads).map((v) => {
+  const activeChannelIds = new Set(entries.map((c) => c.id));
+  const rawVideos = list(uploaded?.uploads).map((v) => {
     const id = String(v.youtube_video_id || "");
     const published = date(v.publish_at);
     const recorded = date(v.uploaded_at_utc);
@@ -80,6 +81,8 @@ export function model({ channels, workspaces, settings, uploaded }) {
         : safeLink(v.youtube_url, "youtube.com") || safeLink(v.youtube_url, "youtu.be"),
     };
   });
+  // When channels.json is loaded, never show leftover data from deleted channels.
+  const videos = channels ? rawVideos.filter((v) => v.key && activeChannelIds.has(v.key)) : rawVideos;
   const count = (key, status) =>
     uploaded ? videos.filter((v) => (key == null || key === v.key) && v.status === status).length : null;
   const usedSlots = new Set();
