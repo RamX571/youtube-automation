@@ -6,13 +6,33 @@
       "id": "UCLIATNorMltsja2yGkeu-5A",
       "name": "Que Doc",
       "handle": "@quedoc-x7e",
-      "avatar": "https://yt3.ggpht.com/qBz89mmmfzSJ7lBAseG73GKxyIhyaiSfJDadHQS4a7kRNsPn17lP4vDK5gznDZOOpqaRMTdDOw=s88-c-k-c0x00ffffff-no-rj",
+      "avatar": "https://yt3.ggpht.com/mKvbKchzYQdmPhK6SDT-vR1jO6wnD_q-A-SUwYlmzVhXhVMY5kz4GDC-wr2JqqZdqrjC6Fd7Sw=s240-c-k-c0x00ffffff-no-rj",
       "subs": "253",
-      "videos": "4",
+      "videos": "3",
       "privacy": "private",
       "refreshTokenSecret": "YT_REFRESH_TOKEN_2",
       "connectedVia": "Gmail OAuth",
-      "connectedAt": "2026-12-26T07:00:30.689Z"
+      "connectedAt": "2026-12-26T07:00:30.689Z",
+      "lastSyncedAt": "2026-12-30T06:38:16Z",
+      "views": "65037",
+      "uploadsPlaylistId": "UULIATNorMltsja2yGkeu-5A",
+      "authStatus": "ok"
+    },
+    {
+      "id": "UCQm4YN8UaB8kVqFa3TsTOqw",
+      "name": "Doc Verse",
+      "handle": "@hearttuneofficial-v2l",
+      "avatar": "https://yt3.ggpht.com/8nqKm_ogYrYyIOGL4-CYklUT8qkXuxk7ElBrf0pOs4kwOzL3-Zv2Gvgauga3XeBGV5aRFofM=s240-c-k-c0x00ffffff-no-rj",
+      "lastSyncedAt": "2026-12-30T06:38:16Z",
+      "subs": "0",
+      "videos": "0",
+      "views": "0",
+      "uploadsPlaylistId": "UUQm4YN8UaB8kVqFa3TsTOqw",
+      "refreshTokenSecret": "YT_REFRESH_TOKEN",
+      "privacy": "private",
+      "connectedVia": "GitHub Actions OAuth",
+      "connectedAt": "2026-12-30T06:38:16Z",
+      "authStatus": "ok"
     }
   ]
 }
