@@ -28,6 +28,10 @@ const paths = {
   bell: "M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4",
   youtube: "M3 5Q0 6 0 12t3 7q9 1 18 0 3-1 3-7t-3-7Q12 4 3 5ZM10 9v6l5-3Z",
   facebook: "M14 23a11 11 0 1 0-4 0v-8H7v-4h3V8q0-5 7-4v4q-3-.5-3 1v2h3l-.5 4H14Z",
+  plus: "M12 5v14M5 12h14",
+  trash: "M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6",
+  upload: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12",
+  copy: "M9 9h11v11H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1",
 };
 // Only DOM nodes and text nodes are inserted, including feed-sourced strings.
 export function el(tag, cls, ...children) {

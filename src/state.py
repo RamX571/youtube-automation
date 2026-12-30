@@ -74,7 +74,13 @@ class UploadState:
     def has_sha256(self, sha256_hex: str) -> bool:
         return any(entry.get("sha256") == sha256_hex for entry in self.uploads)
 
-    def uploads_on_date(self, tz_name: str, now_utc: datetime | None = None) -> int:
+    def uploads_on_date(
+        self,
+        tz_name: str,
+        now_utc: datetime | None = None,
+        *,
+        workspace_id: str | None = None,
+    ) -> int:
         """Count videos uploaded today according to the configured timezone."""
         tz = _get_zoneinfo(tz_name)
         current = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
@@ -82,6 +88,8 @@ class UploadState:
 
         count = 0
         for entry in self.uploads:
+            if workspace_id and str(entry.get("workspace_id") or "") != workspace_id:
+                continue
             ts = entry.get("uploaded_at_utc")
             if not ts:
                 continue

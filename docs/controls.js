@@ -5,6 +5,7 @@
   const REPO = "youtube-automation";
   const BRANCH = "main";
   const WORKFLOW_FILE = "daily-upload.yml";
+  const SYNC_WORKFLOW_FILE = "sync-channels.yml";
   const ORIGIN_URL = "https://ramx571.github.io";
   const GITHUB_API_BASE = "https://api.github.com";
 
@@ -463,6 +464,18 @@
     return { ok: true, value: val };
   }
 
+  function slotNumberFromSecret(secretName) {
+    const name = String(secretName || "");
+    if (!name || name === "YT_REFRESH_TOKEN") return 1;
+    const m = name.match(/^YT_REFRESH_TOKEN_(\d+)$/);
+    return m ? Number(m[1]) : 1;
+  }
+
+  function driveSecretFromRefresh(secretName) {
+    const slot = slotNumberFromSecret(secretName);
+    return slot <= 1 ? "GDRIVE_FOLDER_ID" : `GDRIVE_FOLDER_ID_${slot}`;
+  }
+
   function allocateNextSlotSecret() {
     const used = new Set();
     state.channels.forEach((ch) => {
@@ -850,6 +863,38 @@
     }
   }
 
+  async function verifyAndPruneChannels(accessToken) {
+    const checkable = state.channels
+      .map((c) => String(c.id || "").trim())
+      .filter((id) => /^UC[\w-]{10,}$/.test(id));
+    if (!checkable.length) return [];
+
+    const foundIds = new Set();
+    const authHeader = { Authorization: `Bearer ${accessToken}` };
+    for (let i = 0; i < checkable.length; i += 50) {
+      const batch = checkable.slice(i, i + 50);
+      const url = new URL("https://www.googleapis.com/youtube/v3/channels");
+      url.searchParams.set("part", "id");
+      url.searchParams.set("id", batch.join(","));
+      const res = await fetchWithTimeout(url.toString(), { headers: authHeader });
+      if (!res.ok) return []; // Never prune on API/network failure
+      const data = await res.json();
+      (Array.isArray(data.items) ? data.items : []).forEach((it) => {
+        if (it && it.id) foundIds.add(String(it.id));
+      });
+    }
+
+    const removed = state.channels.filter((c) => checkable.includes(c.id) && !foundIds.has(c.id));
+    if (!removed.length) return [];
+    const removedIds = new Set(removed.map((c) => c.id));
+    state.channels = state.channels.filter((c) => !removedIds.has(c.id));
+    removedIds.forEach((id) => state.googleTokens.delete(id));
+    if (removedIds.has(state.activeChannelId)) {
+      state.activeChannelId = state.channels[0]?.id || "";
+    }
+    return removed;
+  }
+
   async function refreshChannelStatsFromToken(channelId) {
     const tokenInfo = state.googleTokens.get(channelId);
     if (!tokenInfo || tokenInfo.expiresAt <= Date.now() + 15000) {
@@ -862,8 +907,10 @@
     renderChannels();
 
     const prevChannels = state.channels.map((c) => ({ ...c }));
+    const prevActive = state.activeChannelId;
     try {
       const fetched = await fetchYouTubeChannelWithLikes(tokenInfo.accessToken);
+      const fetchedIds = new Set(fetched.map((it) => it.id));
       fetched.forEach((item) => {
         const idx = state.channels.findIndex((c) => c.id === item.id);
         if (idx >= 0) {
@@ -872,16 +919,53 @@
           state.channels[idx] = {
             ...existing,
             ...item,
+            authStatus: "ok",
             videoStats: Object.keys(mergedStats).length ? mergedStats : undefined
           };
+          delete state.channels[idx].authError;
         }
       });
-      await saveChannelsToGitHub(`chore: sync YouTube channel stats and likes`);
+
+      const deleted = await verifyAndPruneChannels(tokenInfo.accessToken);
+      if (!fetchedIds.has(channelId) && state.channels.some((c) => c.id === channelId)) {
+        const target = state.channels.find((c) => c.id === channelId);
+        if (target) deleted.push(target);
+        state.channels = state.channels.filter((c) => c.id !== channelId);
+        state.googleTokens.delete(channelId);
+        if (state.activeChannelId === channelId) state.activeChannelId = state.channels[0]?.id || "";
+      }
+
+      const msg = deleted.length
+        ? `chore: prune ${deleted.length} deleted YouTube channel(s)`
+        : "chore: sync YouTube channel stats and likes";
+      await saveChannelsToGitHub(msg);
       renderAll();
-      toast("Channel stats and total likes updated.", "ok");
+      if (deleted.length) {
+        toast(`Removed deleted channel(s): ${deleted.map((c) => c.name || c.id).join(", ")}.`, "info");
+      } else {
+        toast("Channel stats and total likes updated.", "ok");
+      }
       return true;
     } catch (err) {
+      if (/No YouTube channel found/i.test(String(err.message || "")) || err.status === 404) {
+        const gone = state.channels.find((c) => c.id === channelId);
+        state.channels = state.channels.filter((c) => c.id !== channelId);
+        state.googleTokens.delete(channelId);
+        if (state.activeChannelId === channelId) state.activeChannelId = state.channels[0]?.id || "";
+        try {
+          await saveChannelsToGitHub(`chore: remove deleted YouTube channel ${gone?.name || channelId}`);
+          renderAll();
+          toast(`Removed deleted channel "${gone?.name || channelId}".`, "info");
+          return true;
+        } catch (saveErr) {
+          state.channels = prevChannels;
+          state.activeChannelId = prevActive;
+          if (!handleSessionError(saveErr)) toast(`Could not remove deleted channel: ${saveErr.message}`, "err");
+          return false;
+        }
+      }
       state.channels = prevChannels;
+      state.activeChannelId = prevActive;
       if (err.status === 401) {
         state.googleTokens.delete(channelId);
         toast("Google access token expired. Click Reconnect to refresh.", "info");
@@ -964,6 +1048,7 @@
 
           const prevChannels = state.channels.map((c) => ({ ...c }));
           const prevActive = state.activeChannelId;
+          const newlyAdded = [];
 
           fetched.forEach((item) => {
             state.googleTokens.set(item.id, { accessToken: resp.access_token, expiresAt });
@@ -979,6 +1064,7 @@
                 : item.videoStats;
 
             const record = {
+              ...(idx >= 0 ? state.channels[idx] : {}),
               id: item.id,
               name: item.name,
               handle: item.handle,
@@ -992,21 +1078,39 @@
               privacy: idx >= 0 ? state.channels[idx].privacy || "private" : state.repoVars.YT_PRIVACY_STATUS || "private",
               refreshTokenSecret: refreshSecret,
               connectedVia: "Gmail OAuth",
+              authStatus: "ok",
               connectedAt: idx >= 0 ? state.channels[idx].connectedAt || item.lastSyncedAt : item.lastSyncedAt,
               videoStats: mergedStats && Object.keys(mergedStats).length ? mergedStats : undefined
             };
-            if (idx >= 0) state.channels[idx] = record;
-            else state.channels.push(record);
+            delete record.authError;
+            if (idx >= 0) {
+              state.channels[idx] = record;
+            } else {
+              state.channels.push(record);
+              newlyAdded.push(record);
+            }
           });
+
+          const deleted = await verifyAndPruneChannels(resp.access_token);
 
           if (!state.activeChannelId && state.channels[0]) {
             state.activeChannelId = state.channels[0].id;
           }
 
           try {
-            await saveChannelsToGitHub(`feat: connect YouTube channel ${fetched[0].name}`);
+            const msg = deleted.length
+              ? `feat: connect ${fetched[0].name} and prune ${deleted.length} deleted channel(s)`
+              : `feat: connect YouTube channel ${fetched[0].name}`;
+            await saveChannelsToGitHub(msg);
             renderAll();
-            toast(`Connected ${fetched[0].name} and saved stats.`, "ok");
+            if (deleted.length) {
+              toast(`Connected ${fetched[0].name}. Removed deleted: ${deleted.map((c) => c.name || c.id).join(", ")}.`, "ok");
+            } else {
+              toast(`Connected ${fetched[0].name} and saved stats.`, "ok");
+            }
+            if (newlyAdded.length) {
+              openChannelSetupModal(newlyAdded[0].id);
+            }
           } catch (saveErr) {
             state.channels = prevChannels;
             state.activeChannelId = prevActive;
@@ -1034,18 +1138,92 @@
     });
   }
 
+  async function dispatchChannelSyncWorkflow(pruneRevoked = false) {
+    await gh(`/repos/${OWNER}/${REPO}/actions/workflows/${SYNC_WORKFLOW_FILE}/dispatches`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ref: BRANCH,
+        inputs: {
+          prune_revoked: String(Boolean(pruneRevoked)),
+          dry_run: "false"
+        }
+      })
+    });
+    toast(
+      pruneRevoked
+        ? "Channel sync & deleted-channel pruning started on GitHub Actions."
+        : "Channel sync started on GitHub Actions.",
+      "ok"
+    );
+    if (state.refreshRunsTimer) clearTimeout(state.refreshRunsTimer);
+    state.refreshRunsTimer = setTimeout(() => {
+      state.refreshRunsTimer = null;
+      refreshRunsOnly();
+    }, 3000);
+  }
+
+  function openChannelSetupModal(channelId) {
+    const ch = state.channels.find((c) => c.id === channelId);
+    if (!ch) return;
+    state.setupChannelId = ch.id;
+    const refreshKey = ch.refreshTokenSecret || "YT_REFRESH_TOKEN";
+    const slot = slotNumberFromSecret(refreshKey);
+    const driveKey = driveSecretFromRefresh(refreshKey);
+    const refreshOk = state.secretNames ? state.secretNames.has(refreshKey) : null;
+    const driveSecretOk = state.secretNames ? state.secretNames.has(driveKey) : null;
+    const driveReady = Boolean(driveSecretOk || ch.driveFolderId);
+
+    $("channelSetupTitle").textContent = `Enable automation — ${ch.name || ch.id}`;
+    $("channelSetupSub").textContent = `Slot #${slot} configuration for daily uploads & 4K upscaling.`;
+    $("setupDriveFolderInput").value = ch.driveFolderId || "";
+    $("channelSetupCliCmd").textContent = `python3 scripts/get_refresh_token.py --client-secrets client_secret.json --slot ${slot}`;
+
+    const badgeFor = (ok, labelSet = "Set", labelMiss = "Missing") =>
+      ok === true
+        ? `<span class="badge badge-ok">${labelSet}</span>`
+        : ok === false
+        ? `<span class="badge badge-warn">${labelMiss}</span>`
+        : `<span class="badge badge-neutral">Unknown</span>`;
+
+    $("channelSetupSecrets").innerHTML = `
+      <div class="secret-row">
+        <code>${esc(refreshKey)}</code>
+        <div class="secret-actions">
+          ${badgeFor(refreshOk)}
+          <button type="button" class="icon-btn" style="width:36px;min-height:36px" data-copy-setup-cmd="gh secret set ${esc(refreshKey)} -R ${OWNER}/${REPO}" aria-label="Copy command for ${esc(refreshKey)}">${ICONS.copy}</button>
+        </div>
+      </div>
+      <div class="secret-row">
+        <code>${esc(driveKey)}</code>
+        <div class="secret-actions">
+          ${badgeFor(ch.driveFolderId ? true : driveSecretOk, ch.driveFolderId ? "Folder saved" : "Set", "Optional / Missing")}
+          <button type="button" class="icon-btn" style="width:36px;min-height:36px" data-copy-setup-cmd="gh secret set ${esc(driveKey)} -R ${OWNER}/${REPO}" aria-label="Copy command for ${esc(driveKey)}">${ICONS.copy}</button>
+        </div>
+      </div>`;
+    $("channelSetupSecrets")
+      .querySelectorAll("[data-copy-setup-cmd]")
+      .forEach((btn) =>
+        btn.addEventListener("click", () => copyText(btn.dataset.copySetupCmd, "CLI command copied."))
+      );
+
+    openModal("channelSetupModal");
+  }
+
   /* ---------- Workflow Dispatch & Controls ---------- */
   async function dispatchWorkflow(opts) {
     const safeSource = resolveSourceMode(opts.source || state.repoVars.SOURCE_MODE, "auto");
+    const targetWs = opts.workspaceId || state.activeChannelId;
+    const isAll = targetWs === "all";
     const inputs = {
       source: safeSource,
       upscale_4k: String(opts.upscale4k !== false),
       unlimited: String(Boolean(opts.unlimited)),
       dry_run: String(Boolean(opts.dryRun)),
-      force: String(Boolean(opts.force))
+      force: String(Boolean(opts.force)),
+      all_channels: String(isAll)
     };
-    const targetWs = opts.workspaceId || state.activeChannelId;
-    if (targetWs) inputs.workspace_id = targetWs;
+    if (targetWs && !isAll) inputs.workspace_id = targetWs;
     if (opts.videoUrl) inputs.video_url = opts.videoUrl;
     if (opts.folderId) inputs.folder_id = opts.folderId;
     if (opts.title) inputs.title = opts.title;
@@ -1057,7 +1235,14 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ref: BRANCH, inputs })
     });
-    toast(opts.dryRun ? "Test run dispatched on GitHub Actions." : "Upload workflow dispatched.", "ok");
+    toast(
+      opts.dryRun
+        ? "Test run dispatched on GitHub Actions."
+        : isAll
+        ? "Multi-channel upload workflow dispatched."
+        : "Upload workflow dispatched.",
+      "ok"
+    );
     if (state.refreshRunsTimer) clearTimeout(state.refreshRunsTimer);
     state.refreshRunsTimer = setTimeout(() => {
       state.refreshRunsTimer = null;
@@ -1532,6 +1717,7 @@
 
           <div class="channel-actions">
             ${refreshOrReconnectBtn}
+            <button type="button" class="btn btn-secondary" data-setup-ch="${esc(ch.id)}"><span>Setup</span></button>
             ${
               ytUrl
                 ? `<a class="btn btn-secondary" href="${esc(ytUrl)}" target="_blank" rel="noopener noreferrer"><span>Open</span>${ICONS.ext}</a>`
@@ -1562,6 +1748,9 @@
         renderSettingsModal();
         openModal("settingsModal");
       })
+    );
+    grid.querySelectorAll("[data-setup-ch]").forEach((btn) =>
+      btn.addEventListener("click", () => openChannelSetupModal(btn.dataset.setupCh))
     );
     grid.querySelectorAll("[data-reconnect-ch]").forEach((btn) =>
       btn.addEventListener("click", () => startGoogleConnect())
@@ -2000,14 +2189,20 @@
     if (!state.channels.length) {
       sel.innerHTML = `<option value="">Default active channel</option>`;
     } else {
-      sel.innerHTML = state.channels
-        .map(
-          (ch) =>
-            `<option value="${esc(ch.id)}" ${ch.id === state.activeChannelId ? "selected" : ""}>${esc(ch.name)}${
-              ch.handle ? ` (${esc(ch.handle)})` : ""
-            }</option>`
-        )
-        .join("");
+      const allOpt =
+        state.channels.length > 1
+          ? `<option value="all">All connected channels (${state.channels.length})</option>`
+          : "";
+      sel.innerHTML =
+        allOpt +
+        state.channels
+          .map(
+            (ch) =>
+              `<option value="${esc(ch.id)}" ${ch.id === state.activeChannelId ? "selected" : ""}>${esc(ch.name)}${
+                ch.handle ? ` (${esc(ch.handle)})` : ""
+              }</option>`
+          )
+          .join("");
     }
   }
 
@@ -2156,6 +2351,7 @@
         showApp();
         renderAll();
         toast("Signed in and synced from GitHub.", "ok");
+        handlePendingUrlAction();
       } catch (err) {
         state.token = "";
         persistToken("", false);
@@ -2231,8 +2427,55 @@
       toast("Settings saved.", "ok");
     });
 
-    // Add channel / Gmail OAuth prompt
+    // Add channel / Sync & prune / Channel Setup modal
     $("addChannelBtn").addEventListener("click", () => startGoogleConnect());
+    $("syncChannelsBtn")?.addEventListener("click", () => {
+      $("confirmTitle").textContent = "Sync & prune deleted channels?";
+      $("confirmActionLabel").textContent = "Run sync & prune";
+      $("confirmText").textContent =
+        "Checks every connected YouTube channel via GitHub Actions, discovers any newly added YT_REFRESH_TOKEN secrets, and removes channels whose Gmail account or YouTube channel was deleted.";
+      state.pendingConfirmFn = async () => {
+        try {
+          await dispatchChannelSyncWorkflow(true);
+        } catch (err) {
+          if (!handleSessionError(err)) toast(`Sync dispatch failed: ${err.message}`, "err");
+        }
+      };
+      openModal("confirmModal");
+    });
+    $("copySetupCliBtn")?.addEventListener("click", () => {
+      copyText($("channelSetupCliCmd").textContent, "CLI command copied.");
+    });
+    $("channelSetupSyncBtn")?.addEventListener("click", async () => {
+      try {
+        await dispatchChannelSyncWorkflow(false);
+        closeModal("channelSetupModal");
+      } catch (err) {
+        if (!handleSessionError(err)) toast(`Sync dispatch failed: ${err.message}`, "err");
+      }
+    });
+    $("channelSetupForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ch = state.channels.find((c) => c.id === state.setupChannelId);
+      if (!ch) {
+        closeModal("channelSetupModal");
+        return;
+      }
+      const prevFolder = ch.driveFolderId || "";
+      const nextFolder = $("setupDriveFolderInput").value.trim();
+      if (nextFolder) ch.driveFolderId = nextFolder;
+      else delete ch.driveFolderId;
+      try {
+        await saveChannelsToGitHub(`chore: update Drive folder for ${ch.name || ch.id}`);
+        renderChannels();
+        closeModal("channelSetupModal");
+        toast("Channel Drive folder saved.", "ok");
+      } catch (err) {
+        if (prevFolder) ch.driveFolderId = prevFolder;
+        else delete ch.driveFolderId;
+        if (!handleSessionError(err)) toast(`Could not save folder ID: ${err.message}`, "err");
+      }
+    });
     $("oauthPromptForm").addEventListener("submit", (e) => {
       e.preventDefault();
       const check = validateGoogleClientId($("promptClientIdInput").value);
@@ -2386,6 +2629,45 @@
     });
   }
 
+  function handlePendingUrlAction() {
+    let params;
+    try {
+      params = new URLSearchParams(window.location.search || "");
+    } catch {
+      return;
+    }
+    const action = (params.get("action") || "").trim().toLowerCase();
+    const channelId = (params.get("channel") || "").trim();
+    if (!action) return;
+
+    try {
+      const cleanUrl = window.location.pathname + (window.location.hash || "");
+      window.history.replaceState({}, document.title, cleanUrl);
+    } catch {
+      // ignore history errors
+    }
+
+    if (action === "add-channel") {
+      $("channelsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => startGoogleConnect(), 180);
+    } else if (action === "sync") {
+      $("channelsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setTimeout(() => $("syncChannelsBtn")?.click(), 180);
+    } else if (action === "upload") {
+      $("openUploadModalBtn")?.click();
+      if (channelId) {
+        const sel = $("uploadWorkspaceSelect");
+        if (sel && [...sel.options].some((o) => o.value === channelId)) sel.value = channelId;
+      }
+    } else if (action === "remove" && channelId) {
+      $("channelsSection")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const targetBtn = [...document.querySelectorAll("[data-remove-ch]")].find(
+        (b) => b.dataset.removeCh === channelId
+      );
+      if (targetBtn) setTimeout(() => targetBtn.click(), 180);
+    }
+  }
+
   /* ---------- Boot ---------- */
   async function init() {
     applyTheme(state.theme);
@@ -2399,6 +2681,7 @@
       try {
         await loadFromGitHub();
         renderAll();
+        handlePendingUrlAction();
       } catch (err) {
         if (err && err.status === 401) {
           performSignOut("Your GitHub token expired or was revoked. Please sign in again.");

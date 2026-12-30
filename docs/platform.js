@@ -15,6 +15,7 @@ export const site = {
   },
   workflows: [
     ["Daily upload", "daily-upload.yml", "upload"],
+    ["Channel sync & prune", "sync-channels.yml", "sync"],
     ["Dashboard deployment", "deploy-pages.yml", "deploy"],
   ],
 };
@@ -81,8 +82,27 @@ export function model({ channels, workspaces, settings, uploaded }) {
   });
   const count = (key, status) =>
     uploaded ? videos.filter((v) => (key == null || key === v.key) && v.status === status).length : null;
+  const usedSlots = new Set();
+  for (const c of entries) {
+    const s = String(c.refreshTokenSecret || "");
+    if (s === "YT_REFRESH_TOKEN") usedSlots.add(1);
+    const m = /^YT_REFRESH_TOKEN_(\d+)$/.exec(s);
+    if (m) usedSlots.add(Number(m[1]));
+  }
+  let nextSlot = 1;
+  while (usedSlots.has(nextSlot)) nextSlot += 1;
+  const nextSuffix = nextSlot === 1 ? "" : "_" + nextSlot;
   const accounts = entries.map((c) => {
     const current = c.id === channels?.activeChannelId || (!channels && c.id === active?.youtube?.channelId);
+    const authStatus = String(c.authStatus || "").toLowerCase();
+    const stateLabel =
+      authStatus === "revoked"
+        ? "Auth expired"
+        : authStatus === "missing_secret"
+          ? "Missing credentials"
+          : current
+            ? "Active"
+            : "Connected";
     return {
       key: c.id,
       id: c.id,
@@ -98,8 +118,12 @@ export function model({ channels, workspaces, settings, uploaded }) {
       scheduled: count(c.id, "Scheduled"),
       total: num(c.videos),
       likes: num(c.totalLikes),
-      state: current ? "Active" : "Configured",
-      slots: current && runs.length ? [display(runs[0].time, "time", "Asia/Kolkata")] : [],
+      state: stateLabel,
+      authStatus,
+      error: c.authError || "",
+      refreshTokenSecret: String(c.refreshTokenSecret || "YT_REFRESH_TOKEN"),
+      driveFolderId: String(c.driveFolderId || ""),
+      slots: runs.length && authStatus !== "revoked" ? [display(runs[0].time, "time", "Asia/Kolkata")] : [],
       synced: date(c.lastSyncedAt),
       connectedAt: date(c.connectedAt),
     };
@@ -121,6 +145,9 @@ export function model({ channels, workspaces, settings, uploaded }) {
     runs,
     updated,
     settings,
+    nextSlot,
+    nextRefreshSecret: "YT_REFRESH_TOKEN" + nextSuffix,
+    nextDriveSecret: "GDRIVE_FOLDER_ID" + nextSuffix,
     connected: channels || accounts.length ? accounts.length : null,
     uploaded: count(null, "Uploaded"),
     scheduled: count(null, "Scheduled"),
@@ -131,6 +158,7 @@ export function model({ channels, workspaces, settings, uploaded }) {
         : null,
     cadence: {
       upload: active?.schedule?.enabled ? active.schedule.humanTime : "No active schedule",
+      sync: "Every 6 hours + before uploads",
       deploy: "On site or data changes",
     },
   };

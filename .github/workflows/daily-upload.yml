@@ -8,10 +8,15 @@ on:
   workflow_dispatch:
     inputs:
       workspace_id:
-        description: "Workspace ID from config/workspaces.json (empty = active workspace)"
+        description: "Workspace/Channel ID (empty = all connected channels when all_channels is true)"
         required: false
         default: ""
         type: string
+      all_channels:
+        description: "Sync all channels (pruning deleted ones) and run uploads across every ready channel"
+        required: false
+        default: true
+        type: boolean
       source:
         description: "Video source (auto, drive, local, url)"
         required: false
@@ -115,6 +120,11 @@ jobs:
           YT_REFRESH_TOKEN_3: ${{ secrets.YT_REFRESH_TOKEN_3 }}
           YT_REFRESH_TOKEN_4: ${{ secrets.YT_REFRESH_TOKEN_4 }}
           YT_REFRESH_TOKEN_5: ${{ secrets.YT_REFRESH_TOKEN_5 }}
+          YT_REFRESH_TOKEN_6: ${{ secrets.YT_REFRESH_TOKEN_6 }}
+          YT_REFRESH_TOKEN_7: ${{ secrets.YT_REFRESH_TOKEN_7 }}
+          YT_REFRESH_TOKEN_8: ${{ secrets.YT_REFRESH_TOKEN_8 }}
+          YT_REFRESH_TOKEN_9: ${{ secrets.YT_REFRESH_TOKEN_9 }}
+          YT_REFRESH_TOKEN_10: ${{ secrets.YT_REFRESH_TOKEN_10 }}
           GDRIVE_FOLDER_ID: ${{ secrets.GDRIVE_FOLDER_ID }}
           GDRIVE_POSTED_FOLDER_ID: ${{ secrets.GDRIVE_POSTED_FOLDER_ID }}
           GDRIVE_FOLDER_ID_2: ${{ secrets.GDRIVE_FOLDER_ID_2 }}
@@ -125,6 +135,16 @@ jobs:
           GDRIVE_POSTED_FOLDER_ID_4: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_4 }}
           GDRIVE_FOLDER_ID_5: ${{ secrets.GDRIVE_FOLDER_ID_5 }}
           GDRIVE_POSTED_FOLDER_ID_5: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_5 }}
+          GDRIVE_FOLDER_ID_6: ${{ secrets.GDRIVE_FOLDER_ID_6 }}
+          GDRIVE_POSTED_FOLDER_ID_6: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_6 }}
+          GDRIVE_FOLDER_ID_7: ${{ secrets.GDRIVE_FOLDER_ID_7 }}
+          GDRIVE_POSTED_FOLDER_ID_7: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_7 }}
+          GDRIVE_FOLDER_ID_8: ${{ secrets.GDRIVE_FOLDER_ID_8 }}
+          GDRIVE_POSTED_FOLDER_ID_8: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_8 }}
+          GDRIVE_FOLDER_ID_9: ${{ secrets.GDRIVE_FOLDER_ID_9 }}
+          GDRIVE_POSTED_FOLDER_ID_9: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_9 }}
+          GDRIVE_FOLDER_ID_10: ${{ secrets.GDRIVE_FOLDER_ID_10 }}
+          GDRIVE_POSTED_FOLDER_ID_10: ${{ secrets.GDRIVE_POSTED_FOLDER_ID_10 }}
           YT_PRIVACY_STATUS: ${{ vars.YT_PRIVACY_STATUS }}
           YT_CATEGORY_ID: ${{ vars.YT_CATEGORY_ID }}
           DAILY_LIMIT: ${{ inputs.unlimited == true && '0' || vars.DAILY_LIMIT || '0' }}
@@ -136,6 +156,7 @@ jobs:
           UPSCALE_CRF: ${{ vars.UPSCALE_CRF || '18' }}
           DRIVE_REPLACE_ORIGINAL: ${{ vars.DRIVE_REPLACE_ORIGINAL || 'true' }}
           WORKSPACE_ID: ${{ inputs.workspace_id }}
+          ALL_CHANNELS: ${{ github.event_name == 'schedule' && 'true' || (inputs.all_channels == true && 'true' || 'false') }}
           INPUT_VIDEO_URL: ${{ inputs.video_url }}
           INPUT_FOLDER_ID: ${{ inputs.folder_id }}
           INPUT_TITLE: ${{ inputs.title }}
@@ -145,8 +166,10 @@ jobs:
           INPUT_FORCE: ${{ inputs.force }}
         run: |
           args=()
-          if [ -n "$WORKSPACE_ID" ]; then
-            args+=(--workspace "$WORKSPACE_ID")
+          if [ -n "$WORKSPACE_ID" ] && [ "$WORKSPACE_ID" != "all" ]; then
+            args+=(--workspace "$WORKSPACE_ID" --sync-channels)
+          elif [ "$ALL_CHANNELS" = "true" ] || [ "$WORKSPACE_ID" = "all" ]; then
+            args+=(--all-channels)
           fi
           if [ -n "$INPUT_VIDEO_URL" ]; then
             args+=(--video-url "$INPUT_VIDEO_URL")
@@ -171,11 +194,11 @@ jobs:
           fi
           python -m src.main "${args[@]}"
 
-      - name: Persist upload state
+      - name: Persist upload state and channel config
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state/uploaded.json
+          git add state/uploaded.json config/channels.json
           git add -u queue/pending || true
           if ! git diff --cached --quiet; then
             git commit -m "chore: update youtube upload state [skip ci]"

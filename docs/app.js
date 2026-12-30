@@ -694,7 +694,87 @@ function library(d) {
     el("p", "sub footnote", note),
   );
 }
+function openAddChannelDialog(d) {
+  const dialog = $("#detail");
+  const title = el("h2", "", "Add YouTube channel & enable automation");
+  title.id = "detail-title";
+  const close = button("plain", () => dialog.close(), icon("close"));
+  close.setAttribute("aria-label", "Close dialog");
+
+  const nextSlot = d.nextSlot || 1;
+  const refreshKey = d.nextRefreshSecret || "YT_REFRESH_TOKEN";
+  const driveKey = d.nextDriveSecret || "GDRIVE_FOLDER_ID";
+  const cliCmd = "python3 scripts/get_refresh_token.py --client-secrets client_secret.json --slot " + nextSlot;
+
+  const copyBtn = button("control", () => {
+    navigator.clipboard?.writeText(cliCmd).then(() => {
+      copyBtn.replaceChildren(icon("check"), "Copied");
+      setTimeout(() => copyBtn.replaceChildren(icon("copy"), "Copy command"), 2200);
+    }).catch(() => {});
+  }, icon("copy"), "Copy command");
+
+  const panel = el(
+    "div",
+    "dialog-panel add-channel-dialog",
+    el("div", "row", badge("amber", "Slot #" + nextSlot), close),
+    title,
+    el(
+      "p",
+      "sub explain",
+      "Connect a new Gmail / YouTube channel and daily uploads, 4K FFmpeg upscaling, and deleted-channel checks will run on it automatically alongside your existing channels.",
+    ),
+    el(
+      "div",
+      "setup-steps",
+      el(
+        "div",
+        "setup-step",
+        el("strong", "", "1. Connect via Gmail OAuth (Recommended)"),
+        el("p", "sub", "Opens GitHub Controls directly to the Google account picker, saves your channel avatar & stats, and allocates slot #" + nextSlot + "."),
+        link("controls.html?action=add-channel", "control primary", icon("plus"), "Connect new channel via Gmail"),
+      ),
+      el(
+        "div",
+        "setup-step",
+        el("strong", "", "2. Add background upload secrets for Slot #" + nextSlot),
+        el("p", "sub", "Generate a refresh token for the new Gmail account, then add these two GitHub Actions Secrets so unattended daily uploads start automatically:"),
+        el(
+          "dl",
+          "",
+          info("OAuth refresh token", el("code", "", refreshKey)),
+          info("Drive pending folder", el("code", "", driveKey)),
+        ),
+        el("pre", "code-box", cliCmd),
+        el(
+          "div",
+          "line",
+          copyBtn,
+          link(repo + "/settings/secrets/actions", "control", "GitHub Secrets", icon("out")),
+        ),
+      ),
+      el(
+        "div",
+        "setup-step",
+        el("strong", "", "3. Sync & verify"),
+        el("p", "sub", "Channels whose Gmail ID or YouTube channel is deleted are pruned automatically every 6 hours and before every upload run."),
+        link("controls.html?action=sync", "more", "Open Controls to sync or prune now", icon("arrow")),
+      ),
+    ),
+  );
+  dialog.replaceChildren(panel);
+  dialog.showModal();
+}
+
 function accounts(d) {
+  const headerActions = yt
+    ? el(
+        "div",
+        "line",
+        link("controls.html?action=sync", "control", icon("refresh"), "Sync / prune"),
+        button("control primary", () => openAddChannelDialog(d), icon("plus"), "Add channel"),
+      )
+    : null;
+  const bar = yt ? heading("Connected " + site.noun.toLowerCase(), headerActions) : null;
   const grid = el("div", "account-grid");
   for (const a of d.accounts) {
     const name = el(
@@ -712,8 +792,13 @@ function accounts(d) {
       info(site.completed, fmt(a.uploaded)),
       info("Scheduled", fmt(a.scheduled)),
     );
-    if (yt) facts.append(info("Channel videos", fmt(a.total)), info("Drive queue", "Unavailable"));
-    else facts.append(info("Page likes", fmt(a.likes)));
+    if (yt) {
+      facts.append(
+        info("Channel videos", fmt(a.total)),
+        info("Secret slot", el("code", "", a.refreshTokenSecret || "YT_REFRESH_TOKEN")),
+        info("Drive queue", a.driveFolderId ? el("code", "", a.driveFolderId.slice(0, 12) + "…") : "Secret / auto"),
+      );
+    } else facts.append(info("Page likes", fmt(a.likes)));
     const slots = Array.isArray(a.slots) ? a.slots : [];
     facts.append(info(yt ? "Workflow · IST" : "Daily slots · IST", slots.join(" / ") || "—"));
     if (!yt && slots.length) {
@@ -737,6 +822,22 @@ function accounts(d) {
       icon("video"),
       "Videos",
     );
+    const actionRow = el(
+      "div",
+      "row account-actions",
+      el(
+        "div",
+        "line",
+        showVideos,
+        yt && a.id
+          ? link("controls.html?action=upload&channel=" + encodeURIComponent(a.id), "control", icon("upload"), "Upload")
+          : null,
+        yt && a.id
+          ? link("controls.html?action=remove&channel=" + encodeURIComponent(a.id), "control danger-link", icon("trash"), "Remove")
+          : null,
+      ),
+      a.url ? link(a.url, "more", "Open " + singular.toLowerCase(), icon("out")) : null,
+    );
     grid.append(
       el(
         "section",
@@ -744,17 +845,41 @@ function accounts(d) {
         name,
         facts,
         a.error ? el("p", "error", String(a.error)) : null,
-        el(
-          "div",
-          "row",
-          showVideos,
-          a.url ? link(a.url, "more", "Open " + singular.toLowerCase(), icon("out")) : null,
-        ),
+        actionRow,
       ),
     );
   }
-  if (!d.accounts.length) return empty("No " + site.noun.toLowerCase(), "No account data is available.");
-  return el("div", "flow", grid, section("Video distribution", distribution(d)));
+  if (yt) {
+    grid.append(
+      button(
+        "panel pad add-account-card",
+        () => openAddChannelDialog(d),
+        el("span", "tile brand", icon("plus")),
+        el("strong", "", "Add another channel"),
+        el("span", "sub", "Connect via Gmail OAuth & start automated 4K daily uploads on Slot #" + (d.nextSlot || 1)),
+      ),
+    );
+  }
+  if (!d.accounts.length) {
+    return el(
+      "div",
+      "flow",
+      bar,
+      el(
+        "section",
+        "panel pad",
+        empty("No " + site.noun.toLowerCase() + " connected", yt ? "Deleted Gmail channels are removed automatically. Add a YouTube channel to start automated uploads." : "No account data is available."),
+        yt
+          ? el(
+              "div",
+              "empty-cta",
+              button("control primary", () => openAddChannelDialog(d), icon("plus"), "Add channel"),
+            )
+          : null,
+      ),
+    );
+  }
+  return el("div", "flow", bar, grid, section("Video distribution", distribution(d)));
 }
 async function workflowStatus(path, target) {
   const controller = new AbortController();
@@ -808,9 +933,15 @@ function health(d) {
       link(repo + "/actions", "more", "All runs", icon("out")),
     ),
   );
-  const issues = d.accounts.filter((a) => ["Missing credentials", "Error", "Partial"].includes(a.state));
+  const issues = d.accounts.filter((a) =>
+    ["Missing credentials", "Error", "Partial", "Auth expired", "Deleted"].includes(a.state),
+  );
   const token = yt
-    ? "Not reported"
+    ? issues.length
+      ? "Check channels"
+      : d.accounts.length
+        ? "Verified on sync"
+        : "No channels"
     : issues.length
       ? "Check pages"
       : d.accounts.length && d.accounts.every((a) => a.state === "Connected")

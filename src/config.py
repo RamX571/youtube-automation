@@ -136,6 +136,8 @@ def load_active_workspace(
                         "refreshTokenSecret": refresh_secret,
                     },
                     "drive": {
+                        "pendingFolderId": str(selected.get("driveFolderId") or "").strip(),
+                        "postedFolderId": str(selected.get("postedFolderId") or "").strip(),
                         "pendingFolderSecret": f"GDRIVE_FOLDER_ID{suffix}",
                         "postedFolderSecret": f"GDRIVE_POSTED_FOLDER_ID{suffix}",
                     },
@@ -158,6 +160,42 @@ def load_active_workspace(
             if isinstance(ws, dict) and ws.get("id") == ws_target_id:
                 return ws
     return workspaces[0] if isinstance(workspaces[0], dict) else None
+
+
+def list_configured_channels(repo_root: Path) -> list[dict[str, Any]]:
+    """Return ordered list of all configured channels (or workspaces fallback)."""
+    channels_file = repo_root / "config" / "channels.json"
+    if channels_file.exists():
+        try:
+            ch_data = json.loads(channels_file.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            ch_data = None
+        if isinstance(ch_data, dict) and isinstance(ch_data.get("channels"), list):
+            return [
+                c for c in ch_data["channels"] if isinstance(c, dict) and str(c.get("id") or "").strip()
+            ]
+
+    ws_file = repo_root / "config" / "workspaces.json"
+    if not ws_file.exists():
+        return []
+    try:
+        data = json.loads(ws_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+    workspaces = data.get("workspaces") or []
+    if not isinstance(workspaces, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for ws in workspaces:
+        if not isinstance(ws, dict) or not str(ws.get("id") or "").strip():
+            continue
+        ws_yt = ws.get("youtube") or {}
+        result.append({
+            "id": str(ws["id"]).strip(),
+            "name": str(ws_yt.get("channelName") or ws.get("name") or ws["id"]).strip(),
+            "refreshTokenSecret": str(ws_yt.get("refreshTokenSecret") or "YT_REFRESH_TOKEN").strip(),
+        })
+    return result
 
 
 def load_settings(
@@ -225,13 +263,13 @@ def load_settings(
     gdrive_folder_id = str(
         environ.get(gdrive_folder_secret)
         or ws_drive.get("pendingFolderId")
-        or environ.get("GDRIVE_FOLDER_ID")
+        or (environ.get("GDRIVE_FOLDER_ID") if gdrive_folder_secret == "GDRIVE_FOLDER_ID" else "")
         or ""
     ).strip()
     gdrive_posted_folder_id = str(
         environ.get(gdrive_posted_folder_secret)
         or ws_drive.get("postedFolderId")
-        or environ.get("GDRIVE_POSTED_FOLDER_ID")
+        or (environ.get("GDRIVE_POSTED_FOLDER_ID") if gdrive_posted_folder_secret == "GDRIVE_POSTED_FOLDER_ID" else "")
         or ""
     ).strip()
 

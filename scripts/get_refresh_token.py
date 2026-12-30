@@ -53,11 +53,20 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--slot",
+        type=int,
+        default=1,
+        help="Channel slot number (1 = YT_REFRESH_TOKEN, 2 = YT_REFRESH_TOKEN_2, 3 = YT_REFRESH_TOKEN_3, ...).",
+    )
+    parser.add_argument(
         "--no-browser",
         action="store_true",
         help="Print the authorization URL instead of trying to auto-open a browser.",
     )
     args = parser.parse_args()
+    if args.slot < 1:
+        print("ERROR: --slot must be >= 1.", file=sys.stderr)
+        return 1
 
     from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -83,17 +92,25 @@ def main() -> int:
         )
         return 1
 
+    suffix = "" if args.slot == 1 else f"_{args.slot}"
+    refresh_key = f"YT_REFRESH_TOKEN{suffix}"
+    drive_key = f"GDRIVE_FOLDER_ID{suffix}"
+
     print("=" * 68)
-    print("SUCCESS! Add these 3 values to GitHub Repository Secrets:")
+    print(f"SUCCESS! Add these values to GitHub Repository Secrets (Slot #{args.slot}):")
     print("  Repo -> Settings -> Secrets and variables -> Actions")
     print("=" * 68)
-    print(f"YT_CLIENT_ID     = {creds.client_id}")
-    print(f"YT_CLIENT_SECRET = {creds.client_secret}")
-    print(f"YT_REFRESH_TOKEN = {creds.refresh_token}")
+    if args.slot == 1:
+        print(f"YT_CLIENT_ID         = {creds.client_id}")
+        print(f"YT_CLIENT_SECRET     = {creds.client_secret}")
+    print(f"{refresh_key:<20} = {creds.refresh_token}")
+    print(f"{drive_key:<20} = <paste Google Drive folder ID for this channel>")
     print("=" * 68)
     print(
         "Reminder: Do NOT paste these in chat or commit them to git. "
-        "Make sure OAuth Consent Screen is set to 'In production' to avoid 7-day expiry."
+        "Make sure OAuth Consent Screen is set to 'In production' to avoid 7-day expiry.\n"
+        f"Next, run the 'Sync YouTube Channels' workflow (or click Add channel in controls.html) "
+        f"so the new channel appears automatically and daily uploads start."
     )
     return 0
 

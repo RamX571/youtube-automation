@@ -12,7 +12,8 @@ from urllib.parse import unquote, urlparse
 
 import requests
 
-from .config import VIDEO_EXTENSIONS, Settings, load_settings
+from .channel_sync import sync_channels
+from .config import VIDEO_EXTENSIONS, Settings, list_configured_channels, load_settings
 from .drive_source import (
     download_drive_file,
     move_drive_file,
@@ -166,18 +167,22 @@ def _log_dry_run_upscale_plan(video_path: Path, *, replace_in_drive: bool = Fals
     )
 
 
-def run(args: argparse.Namespace) -> int:
-    settings = load_settings(workspace_id=args.workspace)
+def _run_single_workspace(args: argparse.Namespace, *, workspace_override: str | None = None, per_channel_limit: bool = False) -> int:
+    settings = load_settings(workspace_id=workspace_override if workspace_override is not None else args.workspace)
     state = UploadState.load(settings.state_path)
     max_uploads = args.max_uploads if args.max_uploads is not None else settings.max_uploads_per_run
     source_mode = settings.resolve_source_mode(override=args.source, video_url=args.video_url)
     upscale_enabled = settings.upscale_4k if args.upscale_4k is None else args.upscale_4k
 
-    today_count = state.uploads_on_date(settings.timezone)
+    today_count = state.uploads_on_date(
+        settings.timezone,
+        workspace_id=settings.workspace_id if per_channel_limit else None,
+    )
     limit_label = "unlimited" if settings.is_unlimited_daily else str(settings.daily_limit)
     logger.info(
-        "YouTube Automation | workspace=%s | mode=%s | timezone=%s | uploaded_today=%d/%s | upscale_4k=%s | dry_run=%s",
+        "YouTube Automation | workspace=%s | channel=%s | mode=%s | timezone=%s | uploaded_today=%d/%s | upscale_4k=%s | dry_run=%s",
         settings.workspace_id,
+        settings.channel_name or "-",
         source_mode,
         settings.timezone,
         today_count,
@@ -469,12 +474,141 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_all_channels(args: argparse.Namespace) -> int:
+    """Sync channels (pruning deleted ones) and run upload automation for every ready channel."""
+    repo_root = Path(__file__).resolve().parent.parent
+    if not getattr(args, "skip_sync", False):
+        try:
+            report = sync_channels(
+                repo_root,
+                prune_revoked=bool(getattr(args, "prune_revoked", False)),
+                dry_run=bool(args.dry_run),
+            )
+            logger.info(
+                "Pre-upload channel sync | total=%d | added=%d | removed=%d | revoked=%d",
+                report.total_channels,
+                len(report.added),
+                len(report.removed),
+                len(report.revoked),
+            )
+        except Exception as exc:
+            logger.warning("Pre-upload channel sync failed (continuing with saved config): %s", exc)
+
+    channels = list_configured_channels(repo_root)
+    if not channels:
+        logger.info("No live channels configured after sync. Nothing to upload.")
+        return 0
+
+    succeeded = 0
+    skipped = 0
+    failed = 0
+
+    for ch in channels:
+        ch_id = str(ch.get("id") or "").strip()
+        ch_name = str(ch.get("name") or ch_id).strip()
+        if str(ch.get("authStatus") or "").strip().lower() == "revoked":
+            logger.warning("Skipping '%s' (%s): Gmail OAuth token revoked or deleted.", ch_name, ch_id)
+            skipped += 1
+            continue
+
+        logger.info("=== Processing channel '%s' (%s) ===", ch_name, ch_id)
+        try:
+            settings = load_settings(repo_root=repo_root, workspace_id=ch_id)
+            # Check Drive folder presence before failing when Drive mode is requested.
+            import os as _os
+
+            has_refresh = bool(
+                str(_os.environ.get(settings.refresh_token_secret) or "").strip()
+                or (
+                    settings.refresh_token_secret == "YT_REFRESH_TOKEN"
+                    and str(_os.environ.get("YT_REFRESH_TOKEN") or "").strip()
+                )
+            )
+            if not has_refresh:
+                logger.warning(
+                    "Skipping '%s' (%s): GitHub Secret %s is not set.",
+                    ch_name,
+                    ch_id,
+                    settings.refresh_token_secret,
+                )
+                skipped += 1
+                continue
+
+            effective_source = settings.resolve_source_mode(override=args.source, video_url=args.video_url)
+            if effective_source == "drive" and not (args.gdrive_folder_id or settings.gdrive_folder_id):
+                logger.warning(
+                    "Skipping '%s' (%s): Drive folder (%s or driveFolderId) is not configured yet.",
+                    ch_name,
+                    ch_id,
+                    settings.gdrive_folder_secret,
+                )
+                skipped += 1
+                continue
+
+            rc = _run_single_workspace(args, workspace_override=ch_id, per_channel_limit=True)
+            if rc == 0:
+                succeeded += 1
+            else:
+                failed += 1
+        except Exception as exc:
+            failed += 1
+            logger.error("Channel '%s' (%s) failed: %s", ch_name, ch_id, exc)
+
+    logger.info(
+        "Multi-channel run complete | succeeded=%d | skipped=%d | failed=%d",
+        succeeded,
+        skipped,
+        failed,
+    )
+    if failed > 0 and succeeded == 0:
+        return 1
+    return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    workspace = str(getattr(args, "workspace", "") or "").strip()
+    if getattr(args, "sync_channels", False) and not getattr(args, "all_channels", False) and workspace.lower() != "all":
+        try:
+            repo_root = Path(__file__).resolve().parent.parent
+            sync_channels(
+                repo_root,
+                prune_revoked=bool(getattr(args, "prune_revoked", False)),
+                dry_run=bool(args.dry_run),
+            )
+        except Exception as exc:
+            logger.warning("Channel sync failed (continuing): %s", exc)
+
+    if getattr(args, "all_channels", False) or workspace.lower() == "all":
+        return run_all_channels(args)
+    return _run_single_workspace(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Automated multi-channel YouTube video uploader")
     parser.add_argument(
         "--workspace",
         default=None,
-        help="Optional workspace ID from config/workspaces.json or channel ID from config/channels.json",
+        help="Optional workspace ID from config/workspaces.json, channel ID from config/channels.json, or 'all'",
+    )
+    parser.add_argument(
+        "--all-channels",
+        action="store_true",
+        help="Sync all connected channels (pruning deleted ones) and run upload automation across every ready channel",
+    )
+    parser.add_argument(
+        "--sync-channels",
+        action="store_true",
+        help="Run channel sync and deleted-channel pruning before uploading",
+    )
+    parser.add_argument(
+        "--skip-sync",
+        action="store_true",
+        help="Skip pre-upload channel sync when running with --all-channels",
+    )
+    parser.add_argument(
+        "--prune-revoked",
+        action="store_true",
+        help="Also remove channels whose OAuth token fails with invalid_grant during sync",
     )
     parser.add_argument("--source", choices=["auto", "drive", "local", "url"], default=None)
     parser.add_argument(

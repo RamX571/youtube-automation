@@ -652,5 +652,235 @@ class TestDriveReplaceAndPipeline(unittest.TestCase):
             mock_yt.assert_not_called()
 
 
+class TestChannelSyncAndMultiChannel(unittest.TestCase):
+    def _make_fake_yt(self, mine_items=None, id_items=None):
+        yt = MagicMock()
+
+        def list_side_effect(**kwargs):
+            req = MagicMock()
+            if kwargs.get("mine"):
+                req.execute.return_value = {"items": list(mine_items or [])}
+            elif kwargs.get("id"):
+                wanted = set(str(kwargs["id"]).split(","))
+                items = [it for it in (id_items or []) if it.get("id") in wanted]
+                req.execute.return_value = {"items": items}
+            else:
+                req.execute.return_value = {"items": []}
+            return req
+
+        yt.channels().list.side_effect = list_side_effect
+        return yt
+
+    def test_sync_prunes_channel_when_gmail_has_no_channel(self) -> None:
+        from src.channel_sync import load_channels_config, sync_channels
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            cfg.mkdir()
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_DEL_1",
+                    "channels": [
+                        {"id": "UC_DEL_1", "name": "Deleted Ch", "refreshTokenSecret": "YT_REFRESH_TOKEN"},
+                        {"id": "UC_LIVE_2", "name": "Live Ch", "refreshTokenSecret": "YT_REFRESH_TOKEN_2"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            env = {
+                "YT_CLIENT_ID": "cid",
+                "YT_CLIENT_SECRET": "csec",
+                "YT_REFRESH_TOKEN": "tok1",
+                "YT_REFRESH_TOKEN_2": "tok2",
+            }
+            live_item = {
+                "id": "UC_LIVE_2",
+                "snippet": {"title": "Live Ch Updated", "customUrl": "@live2"},
+                "statistics": {"subscriberCount": "100", "videoCount": "5", "viewCount": "500"},
+            }
+            clients = {
+                "tok1": self._make_fake_yt(mine_items=[], id_items=[live_item]),
+                "tok2": self._make_fake_yt(mine_items=[live_item], id_items=[live_item]),
+            }
+            report = sync_channels(
+                root,
+                env=env,
+                credentials_factory=lambda **kw: env[kw["refresh_token_key"]],
+                youtube_client_factory=lambda tok: clients[tok],
+                now_iso="2026-12-30T00:00:00Z",
+            )
+            self.assertTrue(report.changed)
+            self.assertEqual([r["id"] for r in report.removed], ["UC_DEL_1"])
+            self.assertEqual(report.active_channel_id, "UC_LIVE_2")
+            saved = load_channels_config(cfg / "channels.json")
+            self.assertEqual([c["id"] for c in saved["channels"]], ["UC_LIVE_2"])
+            self.assertEqual(saved["channels"][0]["name"], "Live Ch Updated")
+
+    def test_sync_discovers_new_channel_and_prunes_missing_public_channel(self) -> None:
+        from src.channel_sync import load_channels_config, sync_channels
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            cfg.mkdir()
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_GONE",
+                    "channels": [
+                        {"id": "UC_GONE", "name": "Old Deleted", "refreshTokenSecret": "YT_REFRESH_TOKEN_4"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            env = {
+                "YT_CLIENT_ID": "cid",
+                "YT_CLIENT_SECRET": "csec",
+                "YT_REFRESH_TOKEN_3": "tok3",
+            }
+            new_item = {
+                "id": "UC_NEW_3",
+                "snippet": {"title": "Brand New Channel", "customUrl": "@brandnew"},
+                "statistics": {"subscriberCount": "12", "videoCount": "1", "viewCount": "90"},
+            }
+            report = sync_channels(
+                root,
+                env=env,
+                credentials_factory=lambda **kw: env[kw["refresh_token_key"]],
+                youtube_client_factory=lambda tok: self._make_fake_yt(mine_items=[new_item], id_items=[new_item]),
+                now_iso="2026-12-30T00:00:00Z",
+            )
+            self.assertEqual([a["id"] for a in report.added], ["UC_NEW_3"])
+            self.assertEqual([r["id"] for r in report.removed], ["UC_GONE"])
+            saved = load_channels_config(cfg / "channels.json")
+            self.assertEqual([c["id"] for c in saved["channels"]], ["UC_NEW_3"])
+            self.assertEqual(saved["channels"][0]["refreshTokenSecret"], "YT_REFRESH_TOKEN_3")
+            self.assertEqual(saved["activeChannelId"], "UC_NEW_3")
+
+    def test_sync_revoked_token_marks_or_prunes(self) -> None:
+        from src.channel_sync import load_channels_config, sync_channels
+
+        class FakeRefreshError(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            cfg.mkdir()
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_REV",
+                    "channels": [
+                        {"id": "UC_REV", "name": "Revoked", "refreshTokenSecret": "YT_REFRESH_TOKEN"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            env = {"YT_CLIENT_ID": "cid", "YT_CLIENT_SECRET": "csec", "YT_REFRESH_TOKEN": "tok"}
+
+            def fail_refresh(**kw):
+                raise FakeRefreshError("invalid_grant: Token has been expired or revoked.")
+
+            report_keep = sync_channels(
+                root,
+                env=env,
+                prune_revoked=False,
+                credentials_factory=fail_refresh,
+                now_iso="2026-12-30T00:00:00Z",
+            )
+            self.assertEqual(len(report_keep.removed), 0)
+            self.assertEqual(len(report_keep.revoked), 1)
+            self.assertEqual(
+                load_channels_config(cfg / "channels.json")["channels"][0]["authStatus"],
+                "revoked",
+            )
+
+            report_prune = sync_channels(
+                root,
+                env=env,
+                prune_revoked=True,
+                credentials_factory=fail_refresh,
+                now_iso="2026-12-30T00:00:00Z",
+            )
+            self.assertEqual([r["id"] for r in report_prune.removed], ["UC_REV"])
+            self.assertEqual(load_channels_config(cfg / "channels.json")["channels"], [])
+
+    def test_sync_never_prunes_on_transient_error(self) -> None:
+        from src.channel_sync import load_channels_config, sync_channels
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            cfg.mkdir()
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_OK",
+                    "channels": [{"id": "UC_OK", "name": "Healthy", "refreshTokenSecret": "YT_REFRESH_TOKEN"}],
+                }),
+                encoding="utf-8",
+            )
+            env = {"YT_CLIENT_ID": "cid", "YT_CLIENT_SECRET": "csec", "YT_REFRESH_TOKEN": "tok"}
+            report = sync_channels(
+                root,
+                env=env,
+                prune_revoked=True,
+                credentials_factory=lambda **kw: (_ for _ in ()).throw(ConnectionError("timeout")),
+            )
+            self.assertEqual(report.removed, [])
+            self.assertEqual(len(report.errors), 1)
+            self.assertEqual(len(load_channels_config(cfg / "channels.json")["channels"]), 1)
+
+    def test_secondary_channel_does_not_fallback_to_slot1_drive_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            cfg.mkdir()
+            (cfg / "settings.json").write_text(json.dumps({"source_mode": "drive"}), encoding="utf-8")
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_TWO",
+                    "channels": [
+                        {"id": "UC_ONE", "name": "One", "refreshTokenSecret": "YT_REFRESH_TOKEN"},
+                        {"id": "UC_TWO", "name": "Two", "refreshTokenSecret": "YT_REFRESH_TOKEN_2"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            settings = load_settings(repo_root=root, env={"GDRIVE_FOLDER_ID": "slot1-folder"})
+            self.assertEqual(settings.gdrive_folder_id, "")
+
+            # Setting non-secret driveFolderId directly in channels.json works!
+            (cfg / "channels.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "activeChannelId": "UC_TWO",
+                    "channels": [
+                        {"id": "UC_TWO", "name": "Two", "refreshTokenSecret": "YT_REFRESH_TOKEN_2", "driveFolderId": "custom-drive-2"},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            settings2 = load_settings(repo_root=root, env={"GDRIVE_FOLDER_ID": "slot1-folder"})
+            self.assertEqual(settings2.gdrive_folder_id, "custom-drive-2")
+
+    def test_uploads_on_date_filters_by_workspace_id(self) -> None:
+        state = UploadState(
+            Path("/tmp/unused.json"),
+            uploads=[
+                {"workspace_id": "UC_A", "uploaded_at_utc": "2026-12-29T05:00:00Z"},
+                {"workspace_id": "UC_B", "uploaded_at_utc": "2026-12-29T06:00:00Z"},
+            ],
+        )
+        now = datetime(2026, 12, 29, 8, 0, tzinfo=timezone.utc)
+        self.assertEqual(state.uploads_on_date("Asia/Kolkata", now_utc=now), 2)
+        self.assertEqual(state.uploads_on_date("Asia/Kolkata", now_utc=now, workspace_id="UC_A"), 1)
+        self.assertEqual(state.uploads_on_date("Asia/Kolkata", now_utc=now, workspace_id="UC_C"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
