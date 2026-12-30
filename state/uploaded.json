@@ -68,6 +68,24 @@
       "upscaled_4k": true,
       "source_resolution": "720x1280",
       "output_resolution": "2160x3840"
+    },
+    {
+      "source": "drive",
+      "source_id": "gdrive:15605waOEDviufwCz4XTH6U4Ad91j2PYk",
+      "filename": "patta_gobhi_short_playable.mp4",
+      "sha256": "3036981e7f23120ad9e87ef9d4e2e60af7652c46fe74b1a21510209b937fb0d8",
+      "youtube_video_id": "Q_2DWxFLswU",
+      "youtube_url": "https://www.youtube.com/watch?v=Q_2DWxFLswU",
+      "title": "पत्ता गोभी से दिमाग़ में कीड़ा? लखनऊ के 60 मरीज़ों का सच! 🥬🧠",
+      "privacy_status": "private",
+      "publish_at": null,
+      "uploaded_at_utc": "2026-12-30T04:18:54Z",
+      "workspace_id": "UCLIATNorMltsja2yGkeu-5A",
+      "channel_name": "Que Doc",
+      "original_source_id": "gdrive:1EDrUAVgWPvn562SqlHKxA0gilUjqg118",
+      "upscaled_4k": true,
+      "source_resolution": "720x1280",
+      "output_resolution": "2160x3840"
     }
   ]
 }
