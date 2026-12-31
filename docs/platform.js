@@ -95,7 +95,12 @@ export function model({ channels, workspaces, settings, uploaded }) {
   let nextSlot = 1;
   while (usedSlots.has(nextSlot)) nextSlot += 1;
   const nextSuffix = nextSlot === 1 ? "" : "_" + nextSlot;
-  const accounts = entries.map((c) => {
+  // Deleted channels must never be shown.
+  const liveEntries = entries.filter((c) => {
+    const s = String(c.authStatus || c.status || "").toLowerCase();
+    return !c.deleted && !["deleted", "removed", "unavailable", "account_deleted"].includes(s);
+  });
+  const accounts = liveEntries.map((c) => {
     const current = c.id === channels?.activeChannelId || (!channels && c.id === active?.youtube?.channelId);
     const authStatus = String(c.authStatus || "").toLowerCase();
     const stateLabel =
