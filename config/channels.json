@@ -16,7 +16,8 @@
       "privacy": "private",
       "connectedVia": "GitHub Actions OAuth",
       "connectedAt": "2026-12-30T12:07:05Z",
-      "authStatus": "ok"
+      "authStatus": "revoked",
+      "authError": "OAuth token revoked or Gmail account deleted"
     }
   ]
 }
