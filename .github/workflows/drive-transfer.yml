@@ -1,0 +1,91 @@
+name: Verify and assemble one private Drive transfer
+'on':
+  push:
+    branches: [drive-transfer-8bd90f]
+    paths: ['.github/workflows/drive-transfer.yml']
+permissions:
+  contents: read
+concurrency: drive-transfer-8bd90f
+jobs:
+  assemble:
+    if: github.repository == 'RamX571/youtube-automation' && github.ref == 'refs/heads/drive-transfer-8bd90f'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python -m pip install -r requirements.txt
+      - name: Check destination, join private parts, upload and verify
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import time, hashlib, logging, sys, tempfile
+          from pathlib import Path
+          from src.google_clients import build_drive_client, get_oauth_credentials
+          from src.drive_source import download_drive_file, upload_drive_file, trash_drive_file
+
+          logging.disable(logging.CRITICAL)
+          def digest(value):
+              return hashlib.sha256(value.encode()).hexdigest()
+
+          def require(ok, reason):
+              if not ok:
+                  sys.exit(reason)
+
+          def transfer():
+              drive = build_drive_client(get_oauth_credentials())
+              api = drive.files()
+              root = api.get(fileId='root', fields='id').execute()['id']
+              require(digest(root)=='af0dadd720b438ed36501dba41741a92f9494804b41b589164ad80118245458d', 'Wrong Drive account')
+              fields = 'id,name,size,sha256Checksum,parents,shared,ownedByMe'
+              def lookup(name):
+                  q = f"'root' in parents and trashed=false and name='{name}'"
+                  return api.list(q=q,fields=f'files({fields})',pageSize=2).execute()['files']
+
+              expected = '9396d1d24ebc3d24b141f7ca6b4ce3f581cc3131a28aeec3d0fefb10fc0fece5'
+              print('Drive destination verified',flush=True)
+              parts = []
+              for n,size in enumerate((62914560,55204162),1):
+                  for attempt in range(36):
+                      found = lookup(f'transfer-8bd90f-{n}.part')
+                      if found: break
+                      time.sleep(10)
+                  require(len(found)==1, 'Missing or duplicate part')
+                  p = found[0]
+                  require(p['ownedByMe'] and not p['shared'] and int(p['size'])==size, 'Invalid part')
+                  parts.append(p)
+              with tempfile.TemporaryDirectory() as tmp:
+                  target = Path(tmp)/'Udaipur.mp4'
+                  with target.open('wb') as out:
+                      for p in parts:
+                          piece = download_drive_file(drive,p['id'],Path(tmp)/'part')
+                          data = piece.read_bytes()
+                          require(hashlib.sha256(data).hexdigest()==p['sha256Checksum'],'Part mismatch')
+                          out.write(data)
+                  with target.open('rb') as f:
+                      sha = hashlib.file_digest(f,'sha256').hexdigest()
+                  require(digest(sha)==expected, 'Source mismatch')
+                  existing = lookup(target.name)
+                  require(len(existing)<=1,'Ambiguous destination')
+                  if existing:
+                      result = existing[0]
+                  else:
+                      result = upload_drive_file(drive,target,folder_id=root,mime_type='video/mp4')
+                  saved = api.get(fileId=result['id'],fields=fields).execute()
+                  require(saved['parents']==[root] and not saved['shared'] and saved['ownedByMe']
+                          and int(saved['size'])==target.stat().st_size and saved['sha256Checksum']==sha,'Destination mismatch')
+                  print('Verified original video in My Drive')
+                  for p in parts:
+                      current = api.get(fileId=p['id'],fields=fields).execute()
+                      require(current==p,'Part changed, leaving in place')
+                      trash_drive_file(drive,p['id'])
+          try:
+              transfer()
+          except Exception as err:
+              sys.exit('Drive transfer failed: '+type(err).__name__)
+          PY
