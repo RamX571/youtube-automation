@@ -38,7 +38,14 @@ jobs:
                   sys.exit(reason)
 
           def transfer():
-              drive = build_drive_client(get_oauth_credentials())
+              from google.auth.exceptions import RefreshError
+              try:
+                  drive = build_drive_client(get_oauth_credentials())
+              except RefreshError as err:
+                  for code in ('invalid_grant','invalid_client','unauthorized_client','invalid_scope','temporarily_unavailable'):
+                      if code in str(err):
+                          sys.exit('Google OAuth error: '+code)
+                  sys.exit('Google OAuth refresh failed')
               api = drive.files()
               root = api.get(fileId='root', fields='id').execute()['id']
               require(digest(root)=='af0dadd720b438ed36501dba41741a92f9494804b41b589164ad80118245458d', 'Wrong Drive account')
